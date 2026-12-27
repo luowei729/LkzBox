@@ -391,7 +391,8 @@ jobs:
 
   publish-release:
     if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success'
-    needs: [build-android, build-linux, build-windows, build-macos, build-ohos-core, build-ohos-hap]
+    # 解耦 build-macos：避免 GitHub macOS runner 排队阻塞 Win/Android/Linux 发布；macOS 编完后自动补挂 .dmg
+    needs: [build-android, build-linux, build-windows, build-ohos-core, build-ohos-hap]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
