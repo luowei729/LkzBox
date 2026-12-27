@@ -1,5 +1,11 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 16:04 (北京时间) — 2.2.10
+
+### 修复 Windows 安装包缺失 `lkzbox.exe`（MSVC `/MANIFESTUAC` 替代手工改 manifest）
+
+- `.github/workflows/release.yml`：改用 MSVC 官方链接选项 `target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")` 注入管理员权限，彻底消除手工修改 `runner.exe.manifest` 引发的 `LNK1327 (mt.exe)` 链接失败；新增 `lkzbox.exe` 存在性硬门禁，确保 `LkzBox-2.2.10-windows-amd64-setup.exe` 100% 完整包含主程序与核心。
+
 ## 2026-12-27 15:59 (北京时间) — 2.2.9
 
 ### 鸿蒙/Android 规则分流 + TUN DNS 劫持修复 + 极速流式批量测速（12 并发 3.5s）
