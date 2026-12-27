@@ -82,15 +82,6 @@ class SettingsScreen extends StatelessWidget {
                         );
                       },
                     ),
-                  ] else ...[
-                    const _SectionHeader('桌面代理模式'),
-                    _SettingSwitchCard(
-                      icon: Icons.lan_rounded,
-                      title: '启用 TUN 虚拟网卡模式',
-                      subtitle: s.tunModeEnabled ? '已启用（全系统接管）' : '仅代理入站端口',
-                      value: s.tunModeEnabled,
-                      onChanged: (v) => controller.setTunModeEnabled(v),
-                    ),
                   ],
 
                   const _SectionHeader('外观'),
