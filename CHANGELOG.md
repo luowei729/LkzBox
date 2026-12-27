@@ -1,5 +1,12 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 18:52 (北京时间) — 2.2.21
+
+### 1:1 复用原 AeroBox Android 自适应矢量图标并修复全平台桌面图标裁切缺角
+
+- **Android / 鸿蒙桌面图标**：直接从 `legacy-aerobox-android` 1:1 迁入原版矢量自适应图标（`ic_launcher_background.xml`、`ic_launcher_foreground.xml`、`ic_launcher_monochrome.xml`、`mipmap-anydpi-v26/ic_launcher.xml`、`ic_launcher_round.xml`），并在 `AndroidManifest.xml` 补充 `android:roundIcon`，适配所有桌面裁切形状 100% 满铺零缺角；
+- **全平台位图图标**（`scripts/gen_icons.py`）：`app_icon.png` 改为满幅纯白底（零透明边）+ `#157BDE` 45° 斜向蓝飞机居中，`app_icon.ico` 与 4 色托盘图标改为标准 `radius=0.22` 紧凑圆角，彻底消除顶边/四角缺口。
+
 ## 2026-12-27 17:48 (北京时间) — 2.2.20
 
 ### 紧急根治 Windows 关闭/最小化后再次打开白屏与右下托盘图标消失的严重 Bug

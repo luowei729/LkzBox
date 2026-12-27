@@ -74,17 +74,19 @@ def inside_plane(nx, ny, scale=1.0, angle_deg=0.0):
     return False
 
 
-def inside_rounded_rect(nx, ny, radius=0.40):
+def inside_rounded_rect(nx, ny, radius=0.22, bound=0.98):
+    if radius <= 0.0:
+        return True
     ax, ay = abs(nx), abs(ny)
-    lim = 0.96 - radius
+    lim = bound - radius
     if ax <= lim or ay <= lim:
-        return ax <= 0.96 and ay <= 0.96
+        return ax <= bound and ay <= bound
     dx, dy = ax - lim, ay - lim
     return dx * dx + dy * dy <= radius * radius
 
 
-def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0):
-    """2x2 超采样抗锯齿渲染 RGBA 像素缓冲。"""
+def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0, corner_radius=0.22):
+    """2x2 超采样抗锯齿渲染 RGBA 像素缓冲。corner_radius=0 表示满幅纯色底（不留透明缺角）。"""
     buf = bytearray(size * size * 4)
     r_fg, g_fg, b_fg = fg_rgb
     for y in range(size):
@@ -99,7 +101,7 @@ def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0):
                         ag += g_fg
                         ab += b_fg
                         aa += 255.0
-                    elif bg_rgba is not None and inside_rounded_rect(nx, ny):
+                    elif bg_rgba is not None and inside_rounded_rect(nx, ny, radius=corner_radius):
                         ar += bg_rgba[0]
                         ag += bg_rgba[1]
                         ab += bg_rgba[2]
@@ -158,21 +160,36 @@ def write_ico(path, png_items):
 
 
 def main():
-    # 1. 主应用图标：原 AeroBox 风格 —— 纯白圆角底 (#FFFFFF) + 蓝色 (#157BDE) 右上 45° 斜向飞机
+    # 1. 主应用图标：原 AeroBox 风格 —— 纯白底 (#FFFFFF) + 蓝色 (#157BDE) 右上 45° 斜向飞机
+    #    - PNG (macOS / Linux / Android 旧版回退): 满幅纯白底 (corner_radius=0.0)，交给系统自动裁圆角零缺口；
+    #    - ICO (Windows 桌面图标): 紧凑圆角 (corner_radius=0.22)，四边饱满不切边。
     white_bg = (255, 255, 255, 255)
     aero_blue = (21, 123, 222)  # #157BDE
     for sz, name in [(512, "app_icon.png"), (192, "app_icon_192.png")]:
-        png = encode_png(sz, render_rgba(sz, aero_blue, white_bg, scale=0.86, angle_deg=45.0))
+        png = encode_png(
+            sz,
+            render_rgba(
+                sz, aero_blue, white_bg, scale=0.76, angle_deg=45.0, corner_radius=0.0
+            ),
+        )
         with open(os.path.join(OUT_DIR, name), "wb") as f:
             f.write(png)
 
     app_ico_items = [
-        (s, encode_png(s, render_rgba(s, aero_blue, white_bg, scale=0.86, angle_deg=45.0)))
+        (
+            s,
+            encode_png(
+                s,
+                render_rgba(
+                    s, aero_blue, white_bg, scale=0.80, angle_deg=45.0, corner_radius=0.22
+                ),
+            ),
+        )
         for s in (256, 64, 48, 32, 16)
     ]
     write_ico(os.path.join(OUT_DIR, "app_icon.ico"), app_ico_items)
 
-    # 同步更新 Android mipmap 各分辨率桌面图标
+    # 同步更新 Android mipmap 旧版回退 PNG（满幅纯白底，Android 8+ 优先走 mipmap-anydpi-v26 自适应矢量 XML）
     android_mipmaps = {
         "mipmap-mdpi": 48,
         "mipmap-hdpi": 72,
@@ -183,7 +200,12 @@ def main():
     for folder, sz in android_mipmaps.items():
         dst_dir = os.path.join(ANDROID_RES, folder)
         if os.path.isdir(dst_dir):
-            png = encode_png(sz, render_rgba(sz, aero_blue, white_bg, scale=0.86, angle_deg=45.0))
+            png = encode_png(
+                sz,
+                render_rgba(
+                    sz, aero_blue, white_bg, scale=0.76, angle_deg=45.0, corner_radius=0.0
+                ),
+            )
             with open(os.path.join(dst_dir, "ic_launcher.png"), "wb") as f:
                 f.write(png)
 
