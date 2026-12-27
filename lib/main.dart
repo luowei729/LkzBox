@@ -14,15 +14,12 @@ import 'features/home/home_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'widgets/desktop_title_bar.dart';
 
-ServerSocket? _singleInstanceGuard;
-
 /// 桌面端单实例守护：绑定 127.0.0.1:19098；若已被占用则通知已有实例唤出主窗口并直接退出，
 /// 彻底防止 Windows / macOS / Linux 重复启动多个 LkzBox 窗口。
 Future<bool> _acquireDesktopSingleInstance() async {
   const lockPort = 19098;
   try {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, lockPort);
-    _singleInstanceGuard = server;
     server.listen((client) async {
       try {
         await client.drain<void>();
