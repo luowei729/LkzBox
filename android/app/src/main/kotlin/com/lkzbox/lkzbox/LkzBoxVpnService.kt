@@ -121,12 +121,13 @@ class LkzBoxVpnService : VpnService() {
 
         val pfd = builder.establish() ?: run {
             val err = "VpnService.Builder.establish() 返回空，请检查系统 VPN 权限或是否与其他 VPN 冲突"
-            Log.e(TAG, err)
+            MainActivity.emitLog("[VPN][ERR] $err")
             notifyStartResult(err)
             stopSelf()
             return
         }
         tunInterface = pfd
+        MainActivity.emitLog("[VPN] 系统 TUN 通道已建立 fd=${pfd.fd}，正在初始化 FlowTLS sing-box 核心...")
 
         coreExecutor.execute {
             try {
@@ -137,13 +138,18 @@ class LkzBoxVpnService : VpnService() {
                 val bridgeProxy = Proxy.newProxyInstance(
                     bridgeIf.classLoader,
                     arrayOf(bridgeIf)
-                ) { _, method, args ->
+                ) { proxy, method, args ->
                     when (method.name) {
                         "openTunFD" -> pfd.fd
                         "protectFD" -> {
                             val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
                             if (fd >= 0) protect(fd) else false
                         }
+                        // 关键：gomobile Seq.incRef 会对 Java 接口代理调用 hashCode/equals/toString，
+                        // 若返回 null 会触发基本类型拆箱 NullPointerException 导致 VPN 核心启动瞬间崩溃！
+                        "hashCode" -> System.identityHashCode(proxy)
+                        "equals" -> (proxy === args?.firstOrNull())
+                        "toString" -> "LkzBoxAndroidPlatformBridge(fd=${pfd.fd})"
                         else -> null
                     }
                 }
@@ -155,11 +161,12 @@ class LkzBoxVpnService : VpnService() {
                 )
                 startWithPlatform.invoke(svc, configJson, bridgeProxy)
                 libboxService = svc
-                Log.i(TAG, "FlowTLS sing-box core started on Android TUN fd=${pfd.fd}")
+                MainActivity.emitLog("[VPN] FlowTLS sing-box 核心启动成功 (TUN fd=${pfd.fd})")
                 notifyStartResult(null)
             } catch (t: Throwable) {
                 val real = (t as? InvocationTargetException)?.targetException ?: t
                 val msg = "${real.javaClass.simpleName}: ${real.message ?: real.toString()}"
+                MainActivity.emitLog("[VPN][ERR] 核心启动失败: $msg")
                 Log.e(TAG, "Failed to start FlowTLS sing-box core via libbox.aar: $msg", real)
                 stopVpn()
                 stopSelf()

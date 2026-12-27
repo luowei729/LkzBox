@@ -45,9 +45,26 @@ class _FakeCoreAdapter implements CoreAdapter {
   Future<int> urlTest(
     String configJson, {
     String testUrl = 'http://www.gstatic.com/generate_204',
-    int timeoutMs = 5000,
+    int timeoutMs = 6000,
   }) async =>
       42;
+
+  @override
+  Future<Map<String, int>> batchUrlTest(
+    String configJson,
+    List<String> tags, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 6000,
+    int concurrency = 6,
+    void Function(String tag, int latencyMs)? onResult,
+  }) async {
+    final map = <String, int>{};
+    for (final t in tags) {
+      map[t] = 42;
+      onResult?.call(t, 42);
+    }
+    return map;
+  }
 
   @override
   Future<List<InstalledAppInfo>> getInstalledApps() async => const [];

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -37,8 +36,11 @@ class AppController extends ChangeNotifier {
   String? _lastError;
   Color? _dynamicSeedColor;
   bool _userInitiatedStop = false;
+  bool _coreOpInFlight = false;
   int _reconnectAttempts = 0;
   Timer? _reconnectTimer;
+  int _delayTestEpoch = 0;
+  final Set<String> _pendingDelayNodeIds = <String>{};
 
   final ListQueue<String> _logs = ListQueue<String>();
   static const int _maxLogs = 500;
@@ -162,10 +164,21 @@ class AppController extends ChangeNotifier {
 
   /// 切换连接状态（主页大圆飞机按钮）。
   Future<String?> toggleConnection() async {
+    if (_coreOpInFlight) return null;
+    _coreOpInFlight = true;
+    try {
+      return await _toggleConnectionLocked();
+    } finally {
+      _coreOpInFlight = false;
+    }
+  }
+
+  Future<String?> _toggleConnectionLocked() async {
     _lastError = null;
     if (isConnected || _connectionState == CoreConnectionState.connecting) {
       _userInitiatedStop = true;
       _reconnectTimer?.cancel();
+      _appendLog('[LkzBox] 正在断开代理连接...');
       await SystemProxyService.disable();
       await _core.stop();
       return null;
@@ -177,17 +190,49 @@ class AppController extends ChangeNotifier {
       return '请先在「订阅管理」中添加或导入至少一个节点';
     }
 
+    // 桌面端若系统代理和虚拟网卡均未开启，点大圆按钮默认开启系统代理，避免“已连接但无代理入口”的困惑
+    if (PlatformCapabilities.isDesktop &&
+        !_snapshot.settings.systemProxyEnabled &&
+        !_snapshot.settings.tunModeEnabled) {
+      await updateSettings(
+        _snapshot.settings.copyWith(
+          systemProxyEnabled: true,
+          httpInboundEnabled: true,
+        ),
+        autoReload: false,
+      );
+    }
+
+    return _startCoreWithCurrentSettings(node);
+  }
+
+  /// 使用当前设置启动核心（调用方需已持有 _coreOpInFlight 互斥锁）。
+  Future<String?> _startCoreWithCurrentSettings(ProxyNode node) async {
     // 无特权平台拦截 FlowTLS tcptls，提示用户一键切为 h3/udp
     if (node.protocol == ProxyProtocol.flowtls &&
         node.flowTlsTransport == FlowTlsTransport.tcptls &&
         !PlatformCapabilities.supportsFlowTlsFakeTcp) {
       return '当前平台不支持免 Root 运行 FlowTLS tcptls (FakeTCP)，请在节点编辑中切换为 h3 或 udp 模式';
     }
+    // Windows WinDivert 底层仅支持 IPv4 FakeTCP，提前给出清晰提示
+    if (PlatformCapabilities.isWindows &&
+        node.protocol == ProxyProtocol.flowtls &&
+        node.flowTlsTransport == FlowTlsTransport.tcptls &&
+        node.server.contains(':')) {
+      return 'Windows 下 FlowTLS tcptls (FakeTCP) 仅支持 IPv4 节点，请改用 IPv4 节点或将传输模式切换为 h3';
+    }
+
+    _appendLog(
+      '[LkzBox] 准备连接节点: ${node.name} (${node.protocol.displayName}'
+      '${node.protocol == ProxyProtocol.flowtls ? "/${node.flowTlsTransport.value}" : ""})'
+      ' | 路由=${_snapshot.settings.routingMode.shortLabel}'
+      '${PlatformCapabilities.isDesktop ? " | 系统代理=${_snapshot.settings.systemProxyEnabled} TUN=${_snapshot.settings.tunModeEnabled}" : ""}',
+    );
 
     final cfgJson = SingBoxConfigGenerator.generate(
       node: node,
       settings: _snapshot.settings,
-      enableTunInbound: _snapshot.settings.tunModeEnabled,
+      enableTunInbound: PlatformCapabilities.isAndroid || _snapshot.settings.tunModeEnabled,
     );
     try {
       await _core.start(
@@ -200,71 +245,143 @@ class AppController extends ChangeNotifier {
           httpPort: _snapshot.settings.httpInboundPort,
           socksPort: _snapshot.settings.socksInboundPort,
         );
+      } else if (PlatformCapabilities.isDesktop) {
+        await SystemProxyService.disable();
       }
       return null;
     } catch (e) {
       _lastError = e.toString();
+      _appendLog('[LkzBox] 连接失败: $e');
       notifyListeners();
       return '连接失败：$e';
     }
   }
 
-  /// 桌面端一键开关「系统代理」：开启时自动确保核心运行并配置系统代理；关闭时立即清除系统代理。
+  /// 桌面端一键开关「系统代理」：
+  /// 严禁与 updateSettings 热重载并发互搏；若开启失败自动回滚开关状态。
   Future<String?> setSystemProxyEnabled(bool enabled) async {
-    await updateSettings(
-      _snapshot.settings.copyWith(
-        systemProxyEnabled: enabled,
-        httpInboundEnabled: enabled ? true : _snapshot.settings.httpInboundEnabled,
-      ),
-    );
-    if (!PlatformCapabilities.isDesktop) return null;
-
-    if (enabled) {
-      if (!isConnected) {
-        return toggleConnection();
-      }
-      await SystemProxyService.enable(
-        httpPort: _snapshot.settings.httpInboundPort,
-        socksPort: _snapshot.settings.socksInboundPort,
+    if (!PlatformCapabilities.isDesktop) {
+      await updateSettings(
+        _snapshot.settings.copyWith(systemProxyEnabled: enabled),
+        autoReload: false,
       );
-    } else {
-      await SystemProxyService.disable();
-      // 若虚拟网卡也关闭，则一并停止核心
-      if (!_snapshot.settings.tunModeEnabled && isConnected) {
-        await _core.stop();
-      }
+      return null;
     }
-    return null;
-  }
+    if (_coreOpInFlight) return '核心正在切换状态，请稍候';
+    _coreOpInFlight = true;
+    try {
+      final prev = _snapshot.settings;
+      final needHttpReload = enabled && !prev.httpInboundEnabled && isConnected;
+      await updateSettings(
+        prev.copyWith(
+          systemProxyEnabled: enabled,
+          httpInboundEnabled: enabled ? true : prev.httpInboundEnabled,
+        ),
+        autoReload: false,
+      );
 
-  /// 桌面端一键开关「虚拟网卡 (TUN)」：实时重载核心以应用或关闭 TUN 入站。
-  Future<String?> setTunModeEnabled(bool enabled) async {
-    await updateSettings(_snapshot.settings.copyWith(tunModeEnabled: enabled));
-    if (!PlatformCapabilities.isDesktop) return null;
-
-    if (enabled) {
-      if (isConnected) {
-        await restartCore();
-      } else {
-        return toggleConnection();
-      }
-    } else {
-      if (isConnected) {
-        if (_snapshot.settings.systemProxyEnabled) {
-          await restartCore();
+      if (enabled) {
+        final node = selectedNode;
+        if (node == null) {
+          await updateSettings(prev, autoReload: false);
+          return '请先在「订阅管理」中添加或导入至少一个节点';
+        }
+        if (!isConnected || needHttpReload) {
+          if (isConnected) await _core.stop();
+          final err = await _startCoreWithCurrentSettings(node);
+          if (err != null) {
+            // 启动失败自动回滚系统代理开关，避免脏状态影响后续操作
+            await SystemProxyService.disable();
+            await updateSettings(prev, autoReload: false);
+            return err;
+          }
         } else {
+          await SystemProxyService.enable(
+            httpPort: _snapshot.settings.httpInboundPort,
+            socksPort: _snapshot.settings.socksInboundPort,
+          );
+        }
+      } else {
+        await SystemProxyService.disable();
+        // 若虚拟网卡也关闭，则一并停止核心；若虚拟网卡开着，无需重启核心直接保持 TUN 运行
+        if (!_snapshot.settings.tunModeEnabled && isConnected) {
+          _userInitiatedStop = true;
           await _core.stop();
         }
       }
+      return null;
+    } finally {
+      _coreOpInFlight = false;
     }
-    return null;
+  }
+
+  /// 桌面端一键开关「虚拟网卡 (TUN)」：
+  /// 严禁与系统代理互搏；若开启 TUN 失败（如非管理员权限），自动回滚 TUN 开关并恢复原系统代理状态。
+  Future<String?> setTunModeEnabled(bool enabled) async {
+    if (!PlatformCapabilities.isDesktop) {
+      await updateSettings(
+        _snapshot.settings.copyWith(tunModeEnabled: enabled),
+        autoReload: false,
+      );
+      return null;
+    }
+    if (_coreOpInFlight) return '核心正在切换状态，请稍候';
+    _coreOpInFlight = true;
+    try {
+      final prev = _snapshot.settings;
+      final wasConnected = isConnected;
+      await updateSettings(
+        prev.copyWith(tunModeEnabled: enabled),
+        autoReload: false,
+      );
+
+      if (enabled) {
+        final node = selectedNode;
+        if (node == null) {
+          await updateSettings(prev, autoReload: false);
+          return '请先在「订阅管理」中添加或导入至少一个节点';
+        }
+        if (wasConnected) await _core.stop();
+        final err = await _startCoreWithCurrentSettings(node);
+        if (err != null) {
+          // 开启 TUN 失败（常见为未以管理员运行），立即回滚 TUN 开关，
+          // 若之前系统代理处于运行状态则自动恢复纯系统代理，绝不把系统代理一起搞挂。
+          await updateSettings(prev, autoReload: false);
+          if (wasConnected && prev.systemProxyEnabled) {
+            await _startCoreWithCurrentSettings(node);
+          }
+          return err;
+        }
+      } else {
+        if (wasConnected) {
+          await _core.stop();
+          if (_snapshot.settings.systemProxyEnabled && selectedNode != null) {
+            await _startCoreWithCurrentSettings(selectedNode!);
+          } else {
+            _userInitiatedStop = true;
+            await SystemProxyService.disable();
+          }
+        }
+      }
+      return null;
+    } finally {
+      _coreOpInFlight = false;
+    }
   }
 
   /// 重启核心（供托盘右键「重启核心」及配置热重载调用）。
   Future<String?> restartCore() async {
-    _appendLog('[LkzBox] 正在重启核心...');
-    await _core.stop();
-    return toggleConnection();
+    if (_coreOpInFlight) return null;
+    _coreOpInFlight = true;
+    try {
+      final node = selectedNode;
+      if (node == null) return '请先选择节点';
+      _appendLog('[LkzBox] 正在重启核心...');
+      await _core.stop();
+      return await _startCoreWithCurrentSettings(node);
+    } finally {
+      _coreOpInFlight = false;
+    }
   }
 
   /// 退出应用前彻底清理系统代理并停止核心，避免残留代理导致系统断网。
@@ -274,15 +391,17 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> selectNode(String nodeId) async {
-    await updateSettings(_snapshot.settings.copyWith(selectedNodeId: nodeId));
+    await updateSettings(
+      _snapshot.settings.copyWith(selectedNodeId: nodeId),
+      autoReload: false,
+    );
     if (isConnected) {
       // 已连接时切换节点自动平滑重载
-      await _core.stop();
-      await toggleConnection();
+      await restartCore();
     }
   }
 
-  Future<void> updateSettings(AppSettings next) async {
+  Future<void> updateSettings(AppSettings next, {bool autoReload = true}) async {
     final prev = _snapshot.settings;
     await _persist(
       AppDataSnapshot(
@@ -291,6 +410,7 @@ class AppController extends ChangeNotifier {
         settings: next,
       ),
     );
+    if (!autoReload) return;
     // 已连接状态下，若修改了会影响 sing-box 运行配置的选项，立即热重载核心使其真实生效
     final coreConfigChanged = prev.routingMode != next.routingMode ||
         prev.remoteDns != next.remoteDns ||
@@ -482,57 +602,96 @@ class AppController extends ChangeNotifier {
   /// 获取已安装应用列表（供分应用代理页展示）。
   Future<List<InstalledAppInfo>> loadInstalledApps() => _core.getInstalledApps();
 
-  /// 对单个节点执行真实协议延迟测速：
-  /// 1) 优先通过核心 UrlTest（经由 sing-box 真实 outbound 握手请求 generate_204），
-  ///    完美支持 Hysteria v1 / Hysteria 2 / TUIC / FlowTLS (h3/udp) 等 UDP/QUIC 协议；
-  /// 2) 仅对纯 TCP 类协议在核心不可用时回退 Socket TCP 握手，避免 UDP 协议误报超时。
+  /// 取消当前正在进行的批量测速轮次（借鉴 Bettbox DelayTestCoordinator.epoch 机制）。
+  void cancelDelayTests() {
+    _delayTestEpoch++;
+    _pendingDelayNodeIds.clear();
+  }
+
+  /// 对单个节点执行真实协议延迟测速（统一走核心真实握手 + HTTP 204 校验，彻底移除假 TCP Socket 回退）：
+  /// 1) 借鉴 Bettbox 请求去重池，同一节点测速中不会重复触发；
+  /// 2) 严格经由 sing-box 真实 outbound 握手请求 generate_204，确保 FlowTLS (tcptls/h3/udp)、Hy1、Hy2、AnyTLS 全部测准。
   Future<int> testNodeLatency(ProxyNode node) async {
-    final probeCfg = SingBoxConfigGenerator.generateForUrlTest(node: node);
-    final realMs = await _core.urlTest(probeCfg, timeoutMs: 8000);
-    if (realMs > 0) {
-      _updateLatencyInMemory(node.id, realMs);
-      return realMs;
-    }
-
-    // UDP/QUIC 协议（Hy1/Hy2/TUIC/FlowTLS-h3/udp）禁止回退 TCP 握手，直接返回真实结果
-    final isUdpBased = node.protocol == ProxyProtocol.hysteria ||
-        node.protocol == ProxyProtocol.hysteria2 ||
-        node.protocol == ProxyProtocol.tuic ||
-        (node.protocol == ProxyProtocol.flowtls &&
-            node.flowTlsTransport != FlowTlsTransport.tcptls);
-    if (isUdpBased) {
-      _updateLatencyInMemory(node.id, -1);
-      return -1;
-    }
-
-    final sw = Stopwatch()..start();
+    if (_pendingDelayNodeIds.contains(node.id)) return node.latencyMs ?? -1;
+    _pendingDelayNodeIds.add(node.id);
+    final epoch = _delayTestEpoch;
+    _updateLatencyInMemory(node.id, 0);
     try {
-      final sock = await Socket.connect(
-        node.server,
-        node.port,
-        timeout: const Duration(seconds: 3),
+      // Windows WinDivert 仅支持 IPv4 FakeTCP，IPv6 tcptls 直接标不可用并记日志
+      if (PlatformCapabilities.isWindows &&
+          node.protocol == ProxyProtocol.flowtls &&
+          node.flowTlsTransport == FlowTlsTransport.tcptls &&
+          node.server.contains(':')) {
+        _appendLog('[测速] ${node.name}: Windows FlowTLS tcptls 仅支持 IPv4');
+        if (epoch == _delayTestEpoch) _updateLatencyInMemory(node.id, -1);
+        return -1;
+      }
+
+      final batch = SingBoxConfigGenerator.generateForBatchUrlTest(nodes: [node]);
+      final res = await _core.batchUrlTest(
+        batch.configJson,
+        batch.tagToNodeId.keys.toList(),
+        timeoutMs: 6000,
+        concurrency: 1,
       );
-      sw.stop();
-      sock.destroy();
-      final ms = sw.elapsedMilliseconds.clamp(1, 9999);
-      _updateLatencyInMemory(node.id, ms);
+      final ms = res['n0'] ?? -1;
+      if (epoch == _delayTestEpoch) {
+        _updateLatencyInMemory(node.id, ms);
+      }
       return ms;
-    } catch (_) {
-      sw.stop();
-      _updateLatencyInMemory(node.id, -1);
-      return -1;
+    } finally {
+      _pendingDelayNodeIds.remove(node.id);
     }
   }
 
-  /// 批量测速指定节点列表（桌面端控制并发度为 2，防止多进程同时争抢 Windows 防火墙锁导致假超时）。
+  /// 参考 Bettbox / Mihomo 单核并发批量测速：
+  /// 只启动 1 个轻量 sing-box 实例加载全部待测节点，并发限流 6 路（tcptls 自动串行防 WinDivert 冲突），
+  /// 每测完 1 个节点立即流式刷新 UI，并由 epoch 防止过期结果脏写。
   Future<void> testNodesLatency(List<ProxyNode> targetNodes) async {
-    final batchSize = PlatformCapabilities.isDesktop ? 2 : 4;
-    for (var i = 0; i < targetNodes.length; i += batchSize) {
-      final end = (i + batchSize < targetNodes.length)
-          ? i + batchSize
-          : targetNodes.length;
-      final batch = targetNodes.sublist(i, end);
-      await Future.wait(batch.map(testNodeLatency));
+    if (targetNodes.isEmpty) return;
+    final epoch = ++_delayTestEpoch;
+    _pendingDelayNodeIds
+      ..clear()
+      ..addAll(targetNodes.map((e) => e.id));
+
+    // 先将待测节点标记为 0（测速中态）
+    final targetIds = targetNodes.map((e) => e.id).toSet();
+    final marked = _snapshot.nodes
+        .map((n) => targetIds.contains(n.id) ? n.copyWith(latencyMs: 0) : n)
+        .toList();
+    _snapshot = AppDataSnapshot(
+      groups: _snapshot.groups,
+      nodes: marked,
+      settings: _snapshot.settings,
+    );
+    notifyListeners();
+
+    try {
+      final batch = SingBoxConfigGenerator.generateForBatchUrlTest(
+        nodes: targetNodes,
+      );
+      _appendLog('[测速] 启动单核批量测速：共 ${targetNodes.length} 个节点（并发=6，偶发丢包自动重试）');
+      await _core.batchUrlTest(
+        batch.configJson,
+        batch.tagToNodeId.keys.toList(),
+        timeoutMs: 6000,
+        concurrency: 6,
+        onResult: (tag, ms) {
+          if (epoch != _delayTestEpoch) return;
+          final nodeId = batch.tagToNodeId[tag];
+          if (nodeId != null) {
+            _pendingDelayNodeIds.remove(nodeId);
+            _updateLatencyInMemory(nodeId, ms);
+          }
+        },
+      );
+      if (epoch == _delayTestEpoch) {
+        _appendLog('[测速] 批量测速完成');
+      }
+    } finally {
+      if (epoch == _delayTestEpoch) {
+        _pendingDelayNodeIds.clear();
+      }
     }
   }
 

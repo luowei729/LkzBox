@@ -419,15 +419,19 @@ class HomeScreen extends StatelessWidget {
                               Padding(
                                 padding: const EdgeInsets.only(right: 6),
                                 child: Text(
-                                  n.latencyMs! > 0 ? '${n.latencyMs}ms' : '超时',
+                                  n.latencyMs == 0
+                                      ? '测速中...'
+                                      : (n.latencyMs! > 0
+                                          ? '${n.latencyMs}ms'
+                                          : '超时'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: n.latencyMs! <= 0
-                                        ? scheme.error
-                                        : (n.latencyMs! < 180
-                                            ? Colors.greenAccent
-                                            : Colors.amberAccent),
+                                    color: n.latencyMs == 0
+                                        ? scheme.onSurfaceVariant
+                                        : (n.latencyMs! < 0
+                                            ? scheme.error
+                                            : scheme.primary),
                                   ),
                                 ),
                               ),

@@ -549,15 +549,19 @@ class _GroupNodesScreenState extends State<_GroupNodesScreen> {
                                   Padding(
                                     padding: const EdgeInsets.only(right: 6),
                                     child: Text(
-                                      n.latencyMs! > 0
-                                          ? '${n.latencyMs}ms'
-                                          : '超时',
+                                      n.latencyMs == 0
+                                          ? '测速中...'
+                                          : (n.latencyMs! > 0
+                                              ? '${n.latencyMs}ms'
+                                              : '超时'),
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
-                                        color: n.latencyMs! <= 0
-                                            ? scheme.error
-                                            : scheme.primary,
+                                        color: n.latencyMs == 0
+                                            ? scheme.onSurfaceVariant
+                                            : (n.latencyMs! < 0
+                                                ? scheme.error
+                                                : scheme.primary),
                                       ),
                                     ),
                                   ),

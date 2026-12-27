@@ -106,7 +106,18 @@ abstract class CoreAdapter {
   Future<int> urlTest(
     String configJson, {
     String testUrl = 'http://www.gstatic.com/generate_204',
-    int timeoutMs = 5000,
+    int timeoutMs = 6000,
+  });
+
+  /// 参考 Bettbox/Mihomo 单核并发批量测速：
+  /// 一次性加载全部待测节点，单实例并发拨号并通过 onResult 实时回调每个 tag 的延迟。
+  Future<Map<String, int>> batchUrlTest(
+    String configJson,
+    List<String> tags, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 6000,
+    int concurrency = 6,
+    void Function(String tag, int latencyMs)? onResult,
   });
 
   /// 获取系统已安装应用列表（桌面端返回空列表）。
@@ -205,14 +216,24 @@ class DesktopCoreAdapter implements CoreAdapter {
         }
       });
 
-      // 等待 500ms 确认核心未因权限不足(如非管理员开 TUN)或端口冲突秒退
+      // 等待 500ms 确认核心未因权限不足(如非管理员开 TUN / WinDivert)或端口冲突秒退
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (exitedEarly) {
         final detail = stderrBuf.toString().trim();
+        final lower = detail.toLowerCase();
+        if (Platform.isWindows &&
+            (lower.contains('access is denied') ||
+                lower.contains('windivert') ||
+                lower.contains('permission denied') ||
+                lower.contains('elevation'))) {
+          throw Exception(
+            '权限不足：Windows 使用 FlowTLS tcptls (WinDivert) 或虚拟网卡 (TUN) 请右键以“管理员身份运行” LkzBox',
+          );
+        }
         throw Exception(
           detail.isNotEmpty
               ? detail.split('\n').last
-              : '核心启动失败 (exitCode=$earlyExitCode)，开启虚拟网卡需以管理员身份运行',
+              : '核心启动失败 (exitCode=$earlyExitCode)，开启虚拟网卡或 FlowTLS tcptls 需以管理员身份运行',
         );
       }
 
@@ -281,7 +302,7 @@ class DesktopCoreAdapter implements CoreAdapter {
   Future<int> urlTest(
     String configJson, {
     String testUrl = 'http://www.gstatic.com/generate_204',
-    int timeoutMs = 5000,
+    int timeoutMs = 6000,
   }) async {
     try {
       final tmpDir = await getTemporaryDirectory();
@@ -316,6 +337,82 @@ class DesktopCoreAdapter implements CoreAdapter {
     } catch (_) {
       return -1;
     }
+  }
+
+  @override
+  Future<Map<String, int>> batchUrlTest(
+    String configJson,
+    List<String> tags, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 6000,
+    int concurrency = 6,
+    void Function(String tag, int latencyMs)? onResult,
+  }) async {
+    final results = <String, int>{};
+    if (tags.isEmpty) return results;
+    final tmpDir = await getTemporaryDirectory();
+    final cfgFile = File(
+      '${tmpDir.path}${Platform.pathSeparator}batch_urltest_${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    await cfgFile.writeAsString(configJson, flush: true);
+    Process? proc;
+    try {
+      final coreBin = _findCoreBinary();
+      proc = await Process.start(
+        coreBin,
+        [
+          'batch-urltest',
+          '-c',
+          cfgFile.path,
+          '-tags',
+          tags.join(','),
+          '-url',
+          testUrl,
+          '-timeout',
+          timeoutMs.toString(),
+          '-concurrency',
+          concurrency.toString(),
+        ],
+      );
+      final done = Completer<void>();
+      proc.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen(
+        (line) {
+          final eq = line.indexOf('=');
+          if (eq <= 0) return;
+          final tag = line.substring(0, eq).trim();
+          final ms = int.tryParse(line.substring(eq + 1).trim());
+          if (tag.isNotEmpty && ms != null) {
+            results[tag] = ms;
+            onResult?.call(tag, ms);
+          }
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+      );
+      // 消耗 stderr 防止管道缓冲写满阻塞子进程
+      proc.stderr.drain<void>();
+      final maxWaitMs = (timeoutMs * 3 + tags.length * 800).clamp(20000, 95000);
+      await Future.wait([done.future, proc.exitCode])
+          .timeout(Duration(milliseconds: maxWaitMs));
+    } catch (_) {
+      proc?.kill(ProcessSignal.sigterm);
+    } finally {
+      if (await cfgFile.exists()) {
+        await cfgFile.delete();
+      }
+    }
+    // 未返回结果的 tag 统一标为 -1
+    for (final t in tags) {
+      if (!results.containsKey(t)) {
+        results[t] = -1;
+        onResult?.call(t, -1);
+      }
+    }
+    return results;
   }
 
   @override
@@ -392,6 +489,7 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
   }) async {
     _state = CoreConnectionState.connecting;
     _stateCtrl.add(_state);
+    _logCtrl.add('[LkzBox] 正在请求启动移动端原生 VPN 核心...');
     try {
       await _channel.invokeMethod('startVpn', {
         'config': configJson,
@@ -400,6 +498,7 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
       });
       _state = CoreConnectionState.connected;
       _stateCtrl.add(_state);
+      _logCtrl.add('[LkzBox] 移动端 VPN 核心已连接就绪');
     } catch (e) {
       _logCtrl.add('[LkzBox] 原生 VPN 启动失败: $e');
       _state = CoreConnectionState.disconnected;
@@ -412,7 +511,7 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
   Future<int> urlTest(
     String configJson, {
     String testUrl = 'http://www.gstatic.com/generate_204',
-    int timeoutMs = 5000,
+    int timeoutMs = 6000,
   }) async {
     try {
       final res = await _channel.invokeMethod<int>('urlTest', {
@@ -424,6 +523,48 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
     } catch (_) {
       return -1;
     }
+  }
+
+  @override
+  Future<Map<String, int>> batchUrlTest(
+    String configJson,
+    List<String> tags, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 6000,
+    int concurrency = 6,
+    void Function(String tag, int latencyMs)? onResult,
+  }) async {
+    final results = <String, int>{};
+    if (tags.isEmpty) return results;
+    try {
+      final raw = await _channel.invokeMethod<String>('batchUrlTest', {
+        'config': configJson,
+        'tagsCsv': tags.join(','),
+        'url': testUrl,
+        'timeoutMs': timeoutMs,
+        'concurrency': concurrency,
+      });
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            final tag = k.toString();
+            final ms = (v as num?)?.toInt() ?? -1;
+            results[tag] = ms;
+            onResult?.call(tag, ms);
+          });
+        }
+      }
+    } catch (_) {
+      // 兜底由下方补 -1
+    }
+    for (final t in tags) {
+      if (!results.containsKey(t)) {
+        results[t] = -1;
+        onResult?.call(t, -1);
+      }
+    }
+    return results;
   }
 
   @override

@@ -33,6 +33,14 @@ class PlatformCapabilities {
     }
   }
 
+  static bool get isWindows {
+    try {
+      return Platform.isWindows;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static bool get isMobileOrHarmony {
     try {
       return Platform.isAndroid || Platform.isIOS || Platform.operatingSystem == 'ohos';
@@ -60,8 +68,10 @@ class SingBoxConfigGenerator {
 
     // 1) TUN 入站（移动端 VPN / 桌面端 TUN 模式）
     // Android 上由 VpnService.Builder 接管路由，使用 tun0 且不启用桌面专属 strict_route，避免 sing-tun 触碰受限 netlink。
+    // Windows 开启 TUN 同时使用 FlowTLS tcptls (WinDivert) 时，必须把服务器 IP 排除出 TUN 路由，
+    // 否则 WinDivert 的 localIPForWindows 会选中 TUN 虚拟网卡地址 (172.19.0.1) 导致路由回环连不上。
     if (enableTunInbound && (isAndroid || settings.tunModeEnabled)) {
-      inbounds.add({
+      final tunInbound = <String, dynamic>{
         'type': 'tun',
         'tag': 'tun-in',
         'interface_name': isAndroid ? 'tun0' : 'lkzbox0',
@@ -72,7 +82,15 @@ class SingBoxConfigGenerator {
         'auto_route': true,
         if (!isAndroid) 'strict_route': true,
         'stack': 'gvisor',
-      });
+      };
+      if (!isAndroid && node.protocol == ProxyProtocol.flowtls) {
+        final serverIp = _tryNormalizeIpLiteral(node.server);
+        if (serverIp != null) {
+          final prefix = serverIp.contains(':') ? '$serverIp/128' : '$serverIp/32';
+          tunInbound['route_exclude_address'] = [prefix];
+        }
+      }
+      inbounds.add(tunInbound);
     }
 
     final listenAddr = settings.allowLan ? '0.0.0.0' : '127.0.0.1';
@@ -214,6 +232,55 @@ class SingBoxConfigGenerator {
       },
     };
     return const JsonEncoder.withIndent('  ').convert(config);
+  }
+
+  /// 参考 Bettbox/Mihomo 单核并发批量测速方案：
+  /// 一次性将全部待测节点打包进单个轻量 sing-box 配置（零 inbound、共享 UDP DNS），
+  /// 彻底告别每测一个节点启动一个独立进程造成的防火墙锁争抢、抖动与超时。
+  static ({String configJson, Map<String, String> tagToNodeId})
+      generateForBatchUrlTest({required List<ProxyNode> nodes}) {
+    final outbounds = <Map<String, dynamic>>[];
+    final tagToNodeId = <String, String>{};
+    for (var i = 0; i < nodes.length; i++) {
+      final tag = 'n$i';
+      tagToNodeId[tag] = nodes[i].id;
+      outbounds.add(buildOutbound(nodes[i], tag: tag));
+    }
+    outbounds.add({'type': 'direct', 'tag': 'direct'});
+
+    final config = <String, dynamic>{
+      'log': {'level': 'error'},
+      'dns': {
+        'servers': [
+          {
+            'type': 'udp',
+            'tag': 'direct-dns',
+            'server': '223.5.5.5',
+            'server_port': 53,
+          },
+        ],
+        'final': 'direct-dns',
+        'strategy': 'prefer_ipv4',
+      },
+      'outbounds': outbounds,
+      'route': {
+        'auto_detect_interface': !PlatformCapabilities.isAndroid,
+        'default_domain_resolver': 'direct-dns',
+        'final': 'direct',
+      },
+    };
+    return (
+      configJson: const JsonEncoder.withIndent('  ').convert(config),
+      tagToNodeId: tagToNodeId,
+    );
+  }
+
+  /// 判断地址是否为合法 IPv4 / IPv6 字面量，若是则返回去括号后的纯 IP 字符串。
+  static String? _tryNormalizeIpLiteral(String raw) {
+    final cleaned = raw.trim().replaceAll('[', '').replaceAll(']', '');
+    if (cleaned.isEmpty) return null;
+    final parsed = InternetAddress.tryParse(cleaned);
+    return parsed?.address;
   }
 
   /// 将用户输入或默认的 DNS 地址（https:// / tls:// / udp IP）转为 sing-box 1.14 结构化 DNS 对象。

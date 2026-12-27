@@ -2,9 +2,11 @@ package libbox
 
 import (
 	"context"
+	gojson "encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -193,6 +195,19 @@ func UrlTest(configJSON string, outboundTag string, testURL string, timeoutMs in
 		return -1, fmt.Errorf("未找到出站节点: %s", outboundTag)
 	}
 
+	ms, err := probeOutboundOnce(baseCtx, out, testURL, time.Duration(timeoutMs)*time.Millisecond)
+	if err != nil {
+		return -1, fmt.Errorf("节点握手/请求失败: %w", err)
+	}
+	return ms, nil
+}
+
+// probeOutboundOnce 对单个已初始化的 sing-box outbound 发起真实 HTTP 204 拨号测速，
+// 并严格校验返回状态码处于 200~399 区间，避免被透明劫持或错误页误判为连通。
+func probeOutboundOnce(parentCtx context.Context, out adapter.Outbound, testURL string, timeout time.Duration) (int, error) {
+	ctx, cancel := context.WithTimeout(parentCtx, timeout)
+	defer cancel()
+
 	transport := &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
@@ -203,23 +218,186 @@ func UrlTest(configJSON string, outboundTag string, testURL string, timeoutMs in
 
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   time.Duration(timeoutMs) * time.Millisecond,
+		Timeout:   timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 
-	req, err := http.NewRequestWithContext(baseCtx, http.MethodGet, testURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
 	if err != nil {
 		return -1, err
 	}
+	req.Header.Set("User-Agent", "LkzBox/2.2")
 
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return -1, fmt.Errorf("节点握手/请求失败: %w", err)
+		return -1, err
 	}
 	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		return -1, fmt.Errorf("非预期状态码: %d", resp.StatusCode)
+	}
 	ms := int(time.Since(start).Milliseconds())
 	if ms < 1 {
 		ms = 1
 	}
 	return ms, nil
+}
+
+// BatchTestCallback 是面向桌面 CLI 与 Android gomobile 的实时单节点测速回调接口。
+type BatchTestCallback interface {
+	OnResult(tag string, latencyMs int)
+}
+
+// batchUrlTestStream 参考 Bettbox/Mihomo 稳定测速机制（包内私有，避免非基础类型切片/map 阻塞 gomobile bind）：
+// 只启动 1 个轻量 sing-box 核心实例加载全部待测节点，共享同一份 DNS 解析器与连接池，
+// 通过信号量限流并发测速（其中 flowtls tcptls 自动串行防止 WinDivert 句柄冲突），
+// 首次偶发失败时自动快速重试 1 次，并通过 onResult 实时回调每个节点的延迟。
+func batchUrlTestStream(
+	configJSON string,
+	tags []string,
+	testURL string,
+	timeoutMs int,
+	concurrency int,
+	onResult func(tag string, latencyMs int),
+) (map[string]int, error) {
+	if testURL == "" {
+		testURL = "http://www.gstatic.com/generate_204"
+	}
+	if timeoutMs <= 0 {
+		timeoutMs = 6000
+	}
+	if concurrency <= 0 {
+		concurrency = 6
+	}
+	if concurrency > 12 {
+		concurrency = 12
+	}
+
+	// 全局保护超时：防止个别异常节点拖死整个批量测速
+	totalTimeout := time.Duration(timeoutMs*3+len(tags)*800) * time.Millisecond
+	if totalTimeout < 20*time.Second {
+		totalTimeout = 20 * time.Second
+	}
+	if totalTimeout > 90*time.Second {
+		totalTimeout = 90 * time.Second
+	}
+	baseCtx, cancel := context.WithTimeout(context.Background(), totalTimeout)
+	defer cancel()
+
+	ctx := include.Context(baseCtx)
+	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(configJSON))
+	if err != nil {
+		return nil, fmt.Errorf("解析批量测速配置失败: %w", err)
+	}
+	// 测速实例不启任何入站与控制端口，零端口冲突
+	options.Inbounds = nil
+
+	// 记录哪些 outbound 是 flowtls tcptls（Windows WinDivert 同进程并发多句柄易冲突，需串行互斥）
+	tcptlsTags := make(map[string]bool)
+	for _, ob := range options.Outbounds {
+		if ob.Type == "flowtls" {
+			if ftOpt, ok := ob.Options.(*option.FlowTLSOutboundOptions); ok {
+				if ftOpt.Transport == "" || ftOpt.Transport == "tcptls" {
+					tcptlsTags[ob.Tag] = true
+				}
+			}
+		}
+	}
+
+	instance, err := box.New(box.Options{
+		Context: ctx,
+		Options: options,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("构建批量测速实例失败: %w", err)
+	}
+	defer instance.Close()
+
+	if err := instance.Start(); err != nil {
+		return nil, fmt.Errorf("启动批量测速实例失败: %w", err)
+	}
+
+	results := make(map[string]int, len(tags))
+	var resMu sync.Mutex
+	var tcptlsMu sync.Mutex
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+	perTimeout := time.Duration(timeoutMs) * time.Millisecond
+
+	for _, rawTag := range tags {
+		tag := strings.TrimSpace(rawTag)
+		if tag == "" {
+			continue
+		}
+		wg.Add(1)
+		go func(t string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			out, loaded := instance.Outbound().Outbound(t)
+			ms := -1
+			if loaded {
+				if tcptlsTags[t] {
+					tcptlsMu.Lock()
+				}
+				attemptMs, err := probeOutboundOnce(baseCtx, out, testURL, perTimeout)
+				if err != nil && baseCtx.Err() == nil {
+					// 偶发丢包/冷启动握手抖动时快速重试 1 次，显著提高测速稳定性
+					retryTimeout := perTimeout
+					if retryTimeout > 4*time.Second {
+						retryTimeout = 4 * time.Second
+					}
+					if secondMs, err2 := probeOutboundOnce(baseCtx, out, testURL, retryTimeout); err2 == nil {
+						attemptMs = secondMs
+					} else {
+						attemptMs = -1
+					}
+				}
+				if tcptlsTags[t] {
+					tcptlsMu.Unlock()
+				}
+				ms = attemptMs
+			}
+
+			resMu.Lock()
+			results[t] = ms
+			resMu.Unlock()
+			if onResult != nil {
+				onResult(t, ms)
+			}
+		}(tag)
+	}
+
+	wg.Wait()
+	return results, nil
+}
+
+// BatchUrlTestWithCallback 以单核并发池流式回调每个节点的真实延迟，100% 兼容 gomobile bind。
+func BatchUrlTestWithCallback(configJSON string, tagsCSV string, testURL string, timeoutMs int, concurrency int, cb BatchTestCallback) error {
+	rawTags := strings.Split(tagsCSV, ",")
+	_, err := batchUrlTestStream(configJSON, rawTags, testURL, timeoutMs, concurrency, func(tag string, ms int) {
+		if cb != nil {
+			cb.OnResult(tag, ms)
+		}
+	})
+	return err
+}
+
+// BatchUrlTest 是面向 Android gomobile 的单实例批量测速导出函数：
+// tagsCSV 为逗号分隔的 outbound tag 列表，返回 JSON 对象字符串（如 {"n0":120,"n1":-1}）。
+func BatchUrlTest(configJSON string, tagsCSV string, testURL string, timeoutMs int, concurrency int) (string, error) {
+	rawTags := strings.Split(tagsCSV, ",")
+	results, err := batchUrlTestStream(configJSON, rawTags, testURL, timeoutMs, concurrency, nil)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := gojson.Marshal(results)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
 }

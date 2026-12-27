@@ -29,3 +29,8 @@
   1. `androidPlatformWrapper` 必须让 `UsePlatformDefaultInterfaceMonitor()` 返回 `true` 并提供无 netlink 的 `DefaultInterfaceMonitor` 实现，否则 `sing-box` 的 `route/network.go` 会调 `tun.NewNetworkUpdateMonitor` 触发 `permission denied`；
   2. `UrlTest` 测速专用配置在 Android 上必须设置 `auto_detect_interface: false`（与原 AeroBox `ConfigGenerator.kt` 一致）；
   3. `LkzBoxVpnService` 必须按 Android 8~15 规范调用 `startForeground(..., FOREGROUND_SERVICE_TYPE_SPECIAL_USE)` 并通过 `CountDownLatch` 同步回传核心真实启动结果。
+
+## 2026-12-27 15:18 (北京时间) Android Proxy NPE、Bettbox 单核测速与 Windows 开关/tcptls 实锤
+- **Android `Proxy.newProxyInstance` 必须实现 `hashCode` / `equals` / `toString`**：`gomobile` 的 `go.Seq.incRef` 会对传入的 Java 接口代理对象调用 `hashCode()` / `equals()`，若 `InvocationHandler` 的 `else` 分支返回 `null`，JVM 拆箱为 `int`/`boolean` 会 100% 抛出 `NullPointerException` 导致 `startWithPlatform` 瞬间崩溃。
+- **Windows TUN + FlowTLS `tcptls` (WinDivert) 路由排除**：`flowtls/socket_windows.go` 用临时 UDP 选路确定 `localIP`，开启 TUN 后必须把 FlowTLS 服务器 IP 写入 `tun-in.route_exclude_address` 才能确保选中物理网卡 IP；且 Windows WinDivert 目前仅支持 IPv4（IPv6 `tcptls` 会报 `仅支持 Linux + IPv4`）。
+- **单核并发批量测速（借鉴 Bettbox）**：单次启动 1 个 `sing-box` 实例承载全部待测节点并发池 + `tcptls` 串行锁 + HTTP 200~399 校验 + 失败自动重试 1 次，彻底告别每节点起独立进程导致的防火墙锁争抢与假超时。

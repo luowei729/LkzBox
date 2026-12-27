@@ -44,8 +44,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        coreChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startVpn" -> {
                         val config = call.argument<String>("config").orEmpty()
@@ -77,6 +78,17 @@ class MainActivity : FlutterActivity() {
                         ioExecutor.execute {
                             val latency = invokeLibboxUrlTest(config, testUrl, timeoutMs)
                             runOnUiThread { result.success(latency) }
+                        }
+                    }
+                    "batchUrlTest" -> {
+                        val config = call.argument<String>("config").orEmpty()
+                        val tagsCsv = call.argument<String>("tagsCsv").orEmpty()
+                        val testUrl = call.argument<String>("url") ?: "http://www.gstatic.com/generate_204"
+                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 6000
+                        val concurrency = call.argument<Int>("concurrency") ?: 6
+                        ioExecutor.execute {
+                            val jsonMap = invokeLibboxBatchUrlTest(config, tagsCsv, testUrl, timeoutMs, concurrency)
+                            runOnUiThread { result.success(jsonMap) }
                         }
                     }
                     "getInstalledApps" -> {
@@ -118,6 +130,41 @@ class MainActivity : FlutterActivity() {
             val real = (t as? InvocationTargetException)?.targetException ?: t
             Log.e(TAG, "Libbox.urlTest failed: ${real.javaClass.simpleName}: ${real.message}", real)
             -1
+        }
+    }
+
+    /**
+     * 调用单实例并发批量测速 Libbox.batchUrlTest，返回 {"n0":120,"n1":-1} JSON 字符串。
+     */
+    private fun invokeLibboxBatchUrlTest(
+        configJson: String,
+        tagsCsv: String,
+        testUrl: String,
+        timeoutMs: Int,
+        concurrency: Int
+    ): String {
+        return try {
+            val clazz = Class.forName("com.lkzbox.core.libbox.Libbox")
+            val method = clazz.getMethod(
+                "batchUrlTest",
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                Long::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType
+            )
+            (method.invoke(
+                null,
+                configJson,
+                tagsCsv,
+                testUrl,
+                timeoutMs.toLong(),
+                concurrency.toLong()
+            ) as? String).orEmpty()
+        } catch (t: Throwable) {
+            val real = (t as? InvocationTargetException)?.targetException ?: t
+            Log.e(TAG, "Libbox.batchUrlTest failed: ${real.javaClass.simpleName}: ${real.message}", real)
+            "{}"
         }
     }
 
@@ -186,6 +233,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        coreChannel = null
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -194,5 +242,20 @@ class MainActivity : FlutterActivity() {
         private const val TAG = "LkzBoxMainActivity"
         private const val CHANNEL = "com.lkzbox/core"
         private const val REQ_VPN_PERMISSION = 10086
+        private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+        @Volatile
+        var coreChannel: MethodChannel? = null
+
+        /**
+         * 将 Android 原生 VPN / libbox 日志实时推送至 Flutter 运行日志页，
+         * 确保用户在手机端打开代理或排障时可直观看到每一步进展与报错详情。
+         */
+        fun emitLog(message: String) {
+            Log.i(TAG, message)
+            mainHandler.post {
+                runCatching { coreChannel?.invokeMethod("onLog", message) }
+            }
+        }
     }
 }

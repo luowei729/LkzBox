@@ -1,5 +1,20 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 15:18 (北京时间) — 2.2.5
+
+### 根治 Android VPN 代理崩溃、重构 Bettbox 级单核批量测速、修复 Windows 开关互搏与 FlowTLS tcptls
+
+- **Android VPN 致命崩溃根治（`LkzBoxVpnService.kt`、`MainActivity.kt`、`AndroidManifest.xml`）**：
+  - 修复 `Proxy.newProxyInstance` 动态代理未实现 `hashCode()` / `equals()` / `toString()` 返回 `null` 导致 `gomobile Seq.incRef` 基本类型拆箱抛出 `NullPointerException` 瞬间崩溃的致命 Bug；
+  - 补齐 Android 14+ `<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn_tunnel" />`；
+  - 新增 `MainActivity.emitLog` 将原生 VPN 启动/停止/核心错误实时推送至 Flutter 运行日志页，不再空白。
+- **参考 Bettbox 重构单核并发批量测速引擎（`core-go/libbox/libbox.go`、`cmd/lkzbox-core/main.go`、`core_adapter.dart`、`app_controller.dart`）**：
+  - 单次启动 1 个轻量 `sing-box` 核心实例加载全部待测节点，并发限流 6 路（`flowtls tcptls` 自动串行防 WinDivert 冲突）、HTTP 200~399 状态码校验、偶发丢包自动重试 1 次、流式逐条实时刷新 UI；
+  - 引入 Bettbox 风格 `epoch` 轮次防脏写、单节点防重复请求与 `测速中...` 状态，彻底移除会误报假延迟的 `Socket.connect` 回退。
+- **Windows 桌面开关逻辑 & FlowTLS tcptls 修复（`app_controller.dart`、`config_generator.dart`）**：
+  - 新增 `_coreOpInFlight` 互斥锁与 `autoReload: false` 控制，彻底消除「系统代理」与「虚拟网卡」开关互相打架与并发互杀；开启失败时自动回滚开关并恢复原状态；
+  - Windows 开启 TUN 连接 `flowtls tcptls` 时，自动将服务器 IP 加入 `route_exclude_address` 防止 WinDivert 路由环路；对 IPv6 `tcptls` 与非管理员权限给出清晰中文提示。
+
 ## 2026-12-27 14:58 (北京时间) — 2.2.4
 
 ### Android 11+ 真机运行时根治：绕过 SELinux netlink 限制、补全前台通知与同步错误回传
