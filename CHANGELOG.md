@@ -1,5 +1,14 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 17:04 (北京时间) — 2.2.16
+
+### Windows 4 项细节彻底打磨：日志去 `[ERR]`、白底彩飞托盘图标、单实例防多开、安装后零 740 弹窗
+
+- `lib/core/adapter/core_adapter.dart`：移除 `stderr` 硬加的 `[ERR] ` 前缀，原样展示 `sing-box` 自身 `INFO/WARN/ERROR` 级别；
+- `scripts/gen_icons.py`：4 色 Windows 托盘图标统一改为与桌面图标同款的**纯白圆角底 + 45° 斜向彩色飞机**（默认蓝 / 仅系统代理绿 / 仅 TUN 黄 / 双开红），清晰美观；
+- `lib/main.dart`：新增桌面端单实例守护（`127.0.0.1:19098`），重复启动时自动唤醒后台/托盘已有主窗口并立即退出，彻底禁止多开；
+- `scripts/windows/lkzbox_setup.iss`：`[Run]` 段补齐 `shellexec`，彻底消除安装完成勾选启动时弹出 `CreateProcess failed; code 740` 报错窗口。
+
 ## 2026-12-27 16:28 (北京时间) — 2.2.14
 
 ### 新增订阅添加与刷新实时进度提示条与加载态

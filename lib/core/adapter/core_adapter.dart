@@ -202,7 +202,8 @@ class DesktopCoreAdapter implements CoreAdapter {
       });
       proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         stderrBuf.writeln(line);
-        _logCtrl.add('[ERR] $line');
+        // sing-box 默认将 INFO/WARN/ERROR 均写往 stderr，原样透传不再硬加 [ERR] 前缀
+        _logCtrl.add(line);
       });
 
       proc.exitCode.then((code) {

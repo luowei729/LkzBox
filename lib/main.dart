@@ -14,8 +14,50 @@ import 'features/home/home_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'widgets/desktop_title_bar.dart';
 
+ServerSocket? _singleInstanceGuard;
+
+/// 桌面端单实例守护：绑定 127.0.0.1:19098；若已被占用则通知已有实例唤出主窗口并直接退出，
+/// 彻底防止 Windows / macOS / Linux 重复启动多个 LkzBox 窗口。
+Future<bool> _acquireDesktopSingleInstance() async {
+  const lockPort = 19098;
+  try {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, lockPort);
+    _singleInstanceGuard = server;
+    server.listen((client) async {
+      try {
+        await client.drain<void>();
+      } catch (_) {}
+      client.destroy();
+      await windowManager.show();
+      await windowManager.focus();
+    });
+    return true;
+  } catch (_) {
+    // 已有实例运行：发送唤醒连接并退出当前重复进程
+    try {
+      final sock = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        lockPort,
+        timeout: const Duration(milliseconds: 500),
+      );
+      sock.write('SHOW');
+      await sock.flush();
+      sock.destroy();
+    } catch (_) {}
+    return false;
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 0) 桌面端单实例检测：若已有 LkzBox 在运行，唤醒旧窗口后立刻退出，禁止重复多开
+  if (_isDesktopOS) {
+    final acquired = await _acquireDesktopSingleInstance();
+    if (!acquired) {
+      exit(0);
+    }
+  }
 
   // 1) Android / iOS / 鸿蒙开启 Edge-to-Edge 全透明沉浸（彻底消除底部手势条黑边）
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

@@ -187,19 +187,31 @@ def main():
             with open(os.path.join(dst_dir, "ic_launcher.png"), "wb") as f:
                 f.write(png)
 
-    # 2. 4 色托盘飞机图标（透明底 + 放大至 scale=1.22 占满画布 ~92%，解决 Windows 托盘图标偏小问题）
+    # 2. 4 色托盘飞机图标：与桌面图标统一的「纯白圆角底 (#FFFFFF) + 45° 斜向彩色飞机」，
+    #    在深色/浅色 Windows 任务栏上均饱满清晰、层次分明：
+    #    - tray_white  (均关闭): 原版蓝 (#157BDE)
+    #    - tray_green  (仅系统代理): 翠绿 (#16A34A)
+    #    - tray_yellow (仅虚拟网卡 TUN): 琥珀黄 (#EAB308)
+    #    - tray_red    (系统代理 + TUN 双开): 鲜红 (#DC2626)
     tray_colors = {
-        "tray_white": (236, 238, 245),   # 均关闭：白色
-        "tray_green": (74, 222, 128),    # 仅系统代理：绿色
-        "tray_yellow": (250, 204, 21),   # 仅虚拟网卡 TUN：黄色
-        "tray_red": (248, 113, 113),     # 系统代理 + TUN 双开：红色
+        "tray_white": (21, 123, 222),    # 均关闭：白底蓝飞机（与桌面图标统一）
+        "tray_green": (22, 163, 74),     # 仅系统代理：白底绿飞机
+        "tray_yellow": (234, 179, 8),    # 仅虚拟网卡 TUN：白底黄飞机
+        "tray_red": (220, 38, 38),       # 系统代理 + TUN 双开：白底红飞机
     }
     for name, rgb in tray_colors.items():
-        png64 = encode_png(64, render_rgba(64, rgb, None, scale=1.22, angle_deg=0.0))
+        png64 = encode_png(
+            64, render_rgba(64, rgb, white_bg, scale=0.88, angle_deg=45.0)
+        )
         with open(os.path.join(OUT_DIR, f"{name}.png"), "wb") as f:
             f.write(png64)
         ico_items = [
-            (s, encode_png(s, render_rgba(s, rgb, None, scale=1.22, angle_deg=0.0)))
+            (
+                s,
+                encode_png(
+                    s, render_rgba(s, rgb, white_bg, scale=0.88, angle_deg=45.0)
+                ),
+            )
             for s in (64, 48, 32, 24, 16)
         ]
         write_ico(os.path.join(OUT_DIR, f"{name}.ico"), ico_items)

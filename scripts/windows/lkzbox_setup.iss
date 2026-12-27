@@ -45,7 +45,9 @@ Name: "{group}\Uninstall LkzBox"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\LkzBox"; Filename: "{app}\lkzbox.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\lkzbox.exe"; Description: "Launch LkzBox"; Flags: nowait postinstall skipifsilent
+; 使用 shellexec 通过 ShellExecuteEx 启动带 requireAdministrator 清单的 lkzbox.exe，
+; 彻底避免 Inno Setup 默认 CreateProcess 报 code 740 (请求的操作需要提升) 弹窗。
+Filename: "{app}\lkzbox.exe"; Description: "Launch LkzBox"; Flags: nowait postinstall skipifsilent shellexec
 
 [Code]
 // 覆盖升级安装前静默终止残留核心与客户端进程，避免 lkzbox-core.exe 或 WinDivert 占用导致覆盖失败
