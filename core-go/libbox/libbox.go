@@ -3,13 +3,18 @@ package libbox
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"sync"
+	"time"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 // CoreBuildVersion 由构建脚本通过 -ldflags 注入，与 /root/FlowTLS/VERSION 保持一致。
@@ -132,4 +137,78 @@ func (s *Service) IsRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.instance != nil
+}
+
+// UrlTest 使用 sing-box 真实 outbound 拨号测速（支持 Hy1 / Hy2 / TUIC / FlowTLS 三模 / AnyTLS 等所有协议）。
+// 彻底解决纯 UDP/QUIC 协议（Hy1/Hy2/FlowTLS-h3/udp）使用 TCP 握手测速全部超时的根本问题。
+// 返回值：成功时为真实端到端 HTTP RTT（毫秒，>=1）；失败时返回 -1 及错误原因。
+func UrlTest(configJSON string, outboundTag string, testURL string, timeoutMs int) (int, error) {
+	if testURL == "" {
+		testURL = "http://www.gstatic.com/generate_204"
+	}
+	if timeoutMs <= 0 {
+		timeoutMs = 5000
+	}
+	if outboundTag == "" {
+		outboundTag = "proxy"
+	}
+
+	baseCtx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+
+	ctx := include.Context(baseCtx)
+	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(configJSON))
+	if err != nil {
+		return -1, fmt.Errorf("解析测速配置失败: %w", err)
+	}
+	// 测速专用实例不需要启动入站监听（避免与正在运行的核心端口冲突，也无需 TUN 权限）
+	options.Inbounds = nil
+
+	instance, err := box.New(box.Options{
+		Context: ctx,
+		Options: options,
+	})
+	if err != nil {
+		return -1, fmt.Errorf("构建测速实例失败: %w", err)
+	}
+	defer instance.Close()
+
+	if err := instance.Start(); err != nil {
+		return -1, fmt.Errorf("启动测速实例失败: %w", err)
+	}
+
+	out, loaded := instance.Outbound().Outbound(outboundTag)
+	if !loaded {
+		return -1, fmt.Errorf("未找到出站节点: %s", outboundTag)
+	}
+
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+			return out.DialContext(dialCtx, N.NetworkTCP, M.ParseSocksaddr(addr))
+		},
+	}
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   time.Duration(timeoutMs) * time.Millisecond,
+	}
+
+	req, err := http.NewRequestWithContext(baseCtx, http.MethodGet, testURL, nil)
+	if err != nil {
+		return -1, err
+	}
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return -1, fmt.Errorf("节点握手/请求失败: %w", err)
+	}
+	_ = resp.Body.Close()
+	ms := int(time.Since(start).Milliseconds())
+	if ms < 1 {
+		ms = 1
+	}
+	return ms, nil
 }

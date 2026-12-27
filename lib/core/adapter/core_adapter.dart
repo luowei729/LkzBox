@@ -66,8 +66,21 @@ class CoreRuntimeStats {
   final List<ActiveConnection> connections;
 }
 
+/// 已安装应用信息（用于 Android / HarmonyOS 分应用代理设置页）。
+class InstalledAppInfo {
+  const InstalledAppInfo({
+    required this.packageName,
+    required this.name,
+    required this.isSystem,
+  });
+
+  final String packageName;
+  final String name;
+  final bool isSystem;
+}
+
 /// 跨平台核心桥接抽象接口。
-/// 桌面端使用 DesktopCoreAdapter（拉起 lkzbox-core 子进程 + Clash API 轮询）；
+/// 桌面端使用 DesktopCoreAdapter（拉起 lkzbox-core 子进程 + Clash API 轮询 + lkzbox-core urltest）；
 /// Android / Android TV / HarmonyOS 使用 PlatformChannelCoreAdapter（桥接原生 VPN + libbox）。
 abstract class CoreAdapter {
   Stream<CoreConnectionState> get stateStream;
@@ -76,8 +89,25 @@ abstract class CoreAdapter {
 
   CoreConnectionState get currentState;
 
-  Future<void> start(String configJson, {int clashApiPort = 19090, String clashApiSecret = 'lkzbox-local'});
+  Future<void> start(
+    String configJson, {
+    int clashApiPort = 19090,
+    String clashApiSecret = 'lkzbox-local',
+    bool perAppEnabled = false,
+    List<String> perAppPackages = const [],
+  });
   Future<void> stop();
+
+  /// 通过核心真实协议拨号测速（支持 Hy1 / Hy2 / TUIC / FlowTLS 等全部协议），失败返回 -1。
+  Future<int> urlTest(
+    String configJson, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 5000,
+  });
+
+  /// 获取系统已安装应用列表（桌面端返回空列表）。
+  Future<List<InstalledAppInfo>> getInstalledApps();
+
   Future<void> dispose();
 }
 
@@ -128,6 +158,8 @@ class DesktopCoreAdapter implements CoreAdapter {
     String configJson, {
     int clashApiPort = 19090,
     String clashApiSecret = 'lkzbox-local',
+    bool perAppEnabled = false,
+    List<String> perAppPackages = const [],
   }) async {
     await stop();
     _emitState(CoreConnectionState.connecting);
@@ -212,6 +244,50 @@ class DesktopCoreAdapter implements CoreAdapter {
   }
 
   @override
+  Future<int> urlTest(
+    String configJson, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 5000,
+  }) async {
+    try {
+      final tmpDir = await getTemporaryDirectory();
+      final cfgFile = File(
+        '${tmpDir.path}${Platform.pathSeparator}urltest_${DateTime.now().microsecondsSinceEpoch}.json',
+      );
+      await cfgFile.writeAsString(configJson, flush: true);
+      try {
+        final coreBin = _findCoreBinary();
+        final res = await Process.run(
+          coreBin,
+          [
+            'urltest',
+            '-c',
+            cfgFile.path,
+            '-url',
+            testUrl,
+            '-timeout',
+            timeoutMs.toString(),
+          ],
+        ).timeout(Duration(milliseconds: timeoutMs + 2500));
+        if (res.exitCode == 0) {
+          final parsed = int.tryParse(res.stdout.toString().trim());
+          if (parsed != null && parsed > 0) return parsed;
+        }
+        return -1;
+      } finally {
+        if (await cfgFile.exists()) {
+          await cfgFile.delete();
+        }
+      }
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  @override
+  Future<List<InstalledAppInfo>> getInstalledApps() async => const [];
+
+  @override
   Future<void> dispose() async {
     await stop();
     await _stateCtrl.close();
@@ -274,11 +350,17 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
     String configJson, {
     int clashApiPort = 19090,
     String clashApiSecret = 'lkzbox-local',
+    bool perAppEnabled = false,
+    List<String> perAppPackages = const [],
   }) async {
     _state = CoreConnectionState.connecting;
     _stateCtrl.add(_state);
     try {
-      await _channel.invokeMethod('startVpn', {'config': configJson});
+      await _channel.invokeMethod('startVpn', {
+        'config': configJson,
+        'perAppEnabled': perAppEnabled,
+        'perAppPackages': perAppPackages,
+      });
       _state = CoreConnectionState.connected;
       _stateCtrl.add(_state);
     } catch (e) {
@@ -286,6 +368,42 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
       _state = CoreConnectionState.disconnected;
       _stateCtrl.add(_state);
       rethrow;
+    }
+  }
+
+  @override
+  Future<int> urlTest(
+    String configJson, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 5000,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<int>('urlTest', {
+        'config': configJson,
+        'url': testUrl,
+        'timeoutMs': timeoutMs,
+      });
+      return res ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  @override
+  Future<List<InstalledAppInfo>> getInstalledApps() async {
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('getInstalledApps');
+      if (raw == null) return const [];
+      return raw.whereType<Map>().map((e) {
+        final m = Map<String, dynamic>.from(e);
+        return InstalledAppInfo(
+          packageName: (m['packageName'] ?? '').toString(),
+          name: (m['name'] ?? '').toString(),
+          isSystem: m['isSystem'] == true,
+        );
+      }).toList();
+    } catch (_) {
+      return const [];
     }
   }
 

@@ -32,10 +32,23 @@ class _FakeCoreAdapter implements CoreAdapter {
     String configJson, {
     int clashApiPort = 19090,
     String clashApiSecret = 'lkzbox-local',
+    bool perAppEnabled = false,
+    List<String> perAppPackages = const [],
   }) async {}
 
   @override
   Future<void> stop() async {}
+
+  @override
+  Future<int> urlTest(
+    String configJson, {
+    String testUrl = 'http://www.gstatic.com/generate_204',
+    int timeoutMs = 5000,
+  }) async =>
+      42;
+
+  @override
+  Future<List<InstalledAppInfo>> getInstalledApps() async => const [];
 }
 
 void main() {

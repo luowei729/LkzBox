@@ -67,6 +67,10 @@ class AppSettings {
     this.tunModeEnabled = true,
     this.autoCheckUpdate = true,
     this.updateMirrorPrefix = '',
+    this.bypassChinaMainland = true,
+    this.directDomains = const [],
+    this.proxyDomains = const [],
+    this.blockDomains = const [],
     this.selectedNodeId,
   });
 
@@ -89,6 +93,10 @@ class AppSettings {
   final bool tunModeEnabled;
   final bool autoCheckUpdate;
   final String updateMirrorPrefix;
+  final bool bypassChinaMainland;
+  final List<String> directDomains;
+  final List<String> proxyDomains;
+  final List<String> blockDomains;
   final String? selectedNodeId;
 
   AppSettings copyWith({
@@ -111,6 +119,10 @@ class AppSettings {
     bool? tunModeEnabled,
     bool? autoCheckUpdate,
     String? updateMirrorPrefix,
+    bool? bypassChinaMainland,
+    List<String>? directDomains,
+    List<String>? proxyDomains,
+    List<String>? blockDomains,
     String? selectedNodeId,
   }) {
     return AppSettings(
@@ -133,6 +145,10 @@ class AppSettings {
       tunModeEnabled: tunModeEnabled ?? this.tunModeEnabled,
       autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
       updateMirrorPrefix: updateMirrorPrefix ?? this.updateMirrorPrefix,
+      bypassChinaMainland: bypassChinaMainland ?? this.bypassChinaMainland,
+      directDomains: directDomains ?? this.directDomains,
+      proxyDomains: proxyDomains ?? this.proxyDomains,
+      blockDomains: blockDomains ?? this.blockDomains,
       selectedNodeId: selectedNodeId ?? this.selectedNodeId,
     );
   }
@@ -157,6 +173,10 @@ class AppSettings {
         'tunModeEnabled': tunModeEnabled,
         'autoCheckUpdate': autoCheckUpdate,
         'updateMirrorPrefix': updateMirrorPrefix,
+        'bypassChinaMainland': bypassChinaMainland,
+        'directDomains': directDomains,
+        'proxyDomains': proxyDomains,
+        'blockDomains': blockDomains,
         if (selectedNodeId != null) 'selectedNodeId': selectedNodeId,
       };
 
@@ -183,6 +203,19 @@ class AppSettings {
       tunModeEnabled: map['tunModeEnabled'] != false,
       autoCheckUpdate: map['autoCheckUpdate'] != false,
       updateMirrorPrefix: (map['updateMirrorPrefix'] ?? '').toString(),
+      bypassChinaMainland: map['bypassChinaMainland'] != false,
+      directDomains: (map['directDomains'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      proxyDomains: (map['proxyDomains'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      blockDomains: (map['blockDomains'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       selectedNodeId: map['selectedNodeId']?.toString(),
     );
   }

@@ -73,6 +73,30 @@ func main() {
 		_ = svc.Stop()
 		return
 
+	case "urltest":
+		fs := flag.NewFlagSet("urltest", flag.ExitOnError)
+		cfgPath := fs.String("c", "", "sing-box JSON 配置文件路径")
+		tag := fs.String("tag", "proxy", "出站 tag")
+		testURL := fs.String("url", "http://www.gstatic.com/generate_204", "测速目标 URL")
+		timeoutMs := fs.Int("timeout", 5000, "超时毫秒数")
+		_ = fs.Parse(os.Args[2:])
+		if *cfgPath == "" {
+			fmt.Fprintln(os.Stderr, "错误：必须通过 -c 指定配置文件路径")
+			os.Exit(2)
+		}
+		raw, err := os.ReadFile(*cfgPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取配置失败: %v\n", err)
+			os.Exit(1)
+		}
+		ms, err := libbox.UrlTest(string(raw), *tag, *testURL, *timeoutMs)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "测速失败: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%d\n", ms)
+		return
+
 	default:
 		printUsage()
 		os.Exit(2)
@@ -80,5 +104,5 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "用法: lkzbox-core <version|check -c config.json|run -c config.json>")
+	fmt.Fprintln(os.Stderr, "用法: lkzbox-core <version|check -c config.json|run -c config.json|urltest -c config.json>")
 }

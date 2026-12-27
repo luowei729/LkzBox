@@ -1,7 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 /// 1:1 复刻现有 AeroBox (Color.kt) 的 Material 3 深浅色板，
-/// 保证在 Windows / macOS / Linux / Android / Android TV / HarmonyOS 7 六端视觉高度统一。
+/// 并针对 Windows / macOS / Linux 优化中文字体栈与卡片精细描边，保证 6 端统一高级感。
 class LkzTheme {
   // ── Dark 配色（截图主视觉） ──
   static const darkPrimary = Color(0xFFAEC6FF);
@@ -36,6 +38,23 @@ class LkzTheme {
   static const lightOutline = Color(0xFF74777F);
   static const lightSecondaryContainer = Color(0xFFDAE2F9);
   static const lightTertiaryContainer = Color(0xFFFFD8E8);
+
+  /// 平台清晰中文字体栈：消除 Windows 默认无衬线字体渲染发虚问题。
+  static String? get _fontFamily {
+    try {
+      if (Platform.isWindows) return 'Microsoft YaHei UI';
+      if (Platform.isMacOS) return 'PingFang SC';
+    } catch (_) {}
+    return null;
+  }
+
+  static const List<String> _fontFallback = [
+    'Microsoft YaHei UI',
+    'PingFang SC',
+    'Noto Sans CJK SC',
+    'Segoe UI',
+    'sans-serif',
+  ];
 
   static ThemeData darkTheme() {
     const scheme = ColorScheme(
@@ -82,10 +101,18 @@ class LkzTheme {
   }
 
   static ThemeData _buildTheme(ColorScheme scheme) {
-    return ThemeData(
+    final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      fontFamily: _fontFamily,
+      fontFamilyFallback: _fontFallback,
       scaffoldBackgroundColor: scheme.surface,
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerLow,
         elevation: 0,
@@ -96,6 +123,8 @@ class LkzTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         indicatorColor: scheme.secondaryContainer,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
@@ -133,5 +162,6 @@ class LkzTheme {
         ),
       ),
     );
+    return base;
   }
 }

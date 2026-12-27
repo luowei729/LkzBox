@@ -8,6 +8,8 @@ import '../../core/models/app_settings.dart';
 import '../../core/updater/update_service.dart';
 import '../../widgets/focusable_card.dart';
 import '../logs/log_screen.dart';
+import '../per_app/per_app_proxy_screen.dart';
+import '../routing/routing_settings_screen.dart';
 import '../subscriptions/subscription_screen.dart';
 
 /// 设置页：1:1 复刻原 AeroBox 截图分组与独立圆角卡片风格：
@@ -52,20 +54,32 @@ class SettingsScreen extends StatelessWidget {
                     icon: Icons.alt_route_rounded,
                     title: '路由',
                     subtitle: '当前模式 · ${s.routingMode.fullLabel}',
-                    onTap: () => _showRoutingDialog(context, s),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              RoutingSettingsScreen(controller: controller),
+                        ),
+                      );
+                    },
                   ),
 
                   if (PlatformCapabilities.isMobileOrHarmony) ...[
                     const _SectionHeader('分应用代理'),
-                    _SettingSwitchCard(
+                    _SettingNavCard(
                       icon: Icons.apps_rounded,
-                      title: '启用分应用代理',
+                      title: '分应用代理',
                       subtitle: s.perAppProxyEnabled
-                          ? '已选 ${s.perAppPackages.length} 个应用'
-                          : '未启用',
-                      value: s.perAppProxyEnabled,
-                      onChanged: (v) => controller
-                          .updateSettings(s.copyWith(perAppProxyEnabled: v)),
+                          ? '已启用 · 已选 ${s.perAppPackages.length} 个应用'
+                          : '未启用（点击配置应用列表）',
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PerAppProxyScreen(controller: controller),
+                          ),
+                        );
+                      },
                     ),
                   ] else ...[
                     const _SectionHeader('桌面代理模式'),
@@ -115,8 +129,15 @@ class SettingsScreen extends StatelessWidget {
                   _SettingSwitchCard(
                     icon: Icons.login_rounded,
                     title: 'SOCKS5 入站',
-                    subtitle: '端口 ${s.socksInboundPort}',
+                    subtitle: '端口 ${s.socksInboundPort}（点击文字区域可修改端口）',
                     value: s.socksInboundEnabled,
+                    onTapBody: () => _showPortDialog(
+                      context,
+                      title: '修改 SOCKS5 入站端口',
+                      initialPort: s.socksInboundPort,
+                      onSaved: (p) => controller
+                          .updateSettings(s.copyWith(socksInboundPort: p)),
+                    ),
                     onChanged: (v) => controller
                         .updateSettings(s.copyWith(socksInboundEnabled: v)),
                   ),
@@ -124,8 +145,15 @@ class SettingsScreen extends StatelessWidget {
                   _SettingSwitchCard(
                     icon: Icons.http_rounded,
                     title: 'HTTP 入站',
-                    subtitle: '端口 ${s.httpInboundPort}',
+                    subtitle: '端口 ${s.httpInboundPort}（点击文字区域可修改端口）',
                     value: s.httpInboundEnabled,
+                    onTapBody: () => _showPortDialog(
+                      context,
+                      title: '修改 HTTP 入站端口',
+                      initialPort: s.httpInboundPort,
+                      onSaved: (p) => controller
+                          .updateSettings(s.copyWith(httpInboundPort: p)),
+                    ),
                     onChanged: (v) => controller
                         .updateSettings(s.copyWith(httpInboundEnabled: v)),
                   ),
@@ -265,22 +293,38 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  void _showRoutingDialog(BuildContext context, AppSettings s) {
+  void _showPortDialog(
+    BuildContext context, {
+    required String title,
+    required int initialPort,
+    required ValueChanged<int> onSaved,
+  }) {
+    final portCtrl = TextEditingController(text: initialPort.toString());
     showDialog<void>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('选择路由模式'),
-        children: RoutingMode.values.map((m) {
-          final selected = m == s.routingMode;
-          return ListTile(
-            title: Text(m.fullLabel),
-            trailing: selected ? const Icon(Icons.check_rounded) : null,
-            onTap: () {
-              controller.updateSettings(s.copyWith(routingMode: m));
-              Navigator.pop(ctx);
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: portCtrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '端口号 (1024 - 65535)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final port = int.tryParse(portCtrl.text.trim());
+              if (port != null && port >= 1 && port <= 65535) {
+                onSaved(port);
+                Navigator.pop(ctx);
+              }
             },
-          );
-        }).toList(),
+            child: const Text('保存'),
+          ),
+        ],
       ),
     );
   }
@@ -553,6 +597,7 @@ class _SettingSwitchCard extends StatelessWidget {
     required this.subtitle,
     required this.value,
     required this.onChanged,
+    this.onTapBody,
   });
 
   final IconData icon;
@@ -560,12 +605,13 @@ class _SettingSwitchCard extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final VoidCallback? onTapBody;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return FocusableCard(
-      onTap: () => onChanged(!value),
+      onTap: onTapBody ?? () => onChanged(!value),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [

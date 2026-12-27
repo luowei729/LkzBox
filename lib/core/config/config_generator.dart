@@ -88,11 +88,37 @@ class SingBoxConfigGenerator {
 
     final proxyOutbound = buildOutbound(node);
 
-    // 4) 路由规则（严格对应主页三段式切换：规则 / 全局 / 直连）
+    // 4) 路由规则（严格对应主页三段式切换 + 自定义直连/代理/拦截域名规则）
     final routeRules = <Map<String, dynamic>>[
       {'protocol': 'dns', 'action': 'hijack-dns'},
       {'ip_is_private': true, 'outbound': 'direct'},
     ];
+    if (settings.routingMode == RoutingMode.rule) {
+      if (settings.blockDomains.isNotEmpty) {
+        routeRules.add({
+          'domain_suffix': settings.blockDomains,
+          'action': 'reject',
+        });
+      }
+      if (settings.directDomains.isNotEmpty) {
+        routeRules.add({
+          'domain_suffix': settings.directDomains,
+          'outbound': 'direct',
+        });
+      }
+      if (settings.proxyDomains.isNotEmpty) {
+        routeRules.add({
+          'domain_suffix': settings.proxyDomains,
+          'outbound': 'proxy',
+        });
+      }
+      if (settings.bypassChinaMainland) {
+        routeRules.add({
+          'domain_suffix': ['.cn'],
+          'outbound': 'direct',
+        });
+      }
+    }
     final String finalOutbound;
     switch (settings.routingMode) {
       case RoutingMode.global:

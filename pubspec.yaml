@@ -1,7 +1,7 @@
 name: lkzbox
 description: LkzBox - 适配 FlowTLS sing-box 核心的全平台通用代理客户端（Windows / macOS / Linux / Android / Android TV / HarmonyOS 7）
 publish_to: 'none'
-version: 2.0.0+1
+version: 2.0.1+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -21,6 +21,8 @@ dependencies:
   path_provider: ^2.1.4
   # 外部链接/安装器唤起
   url_launcher: ^6.3.1
+  # 桌面端无边框暗夜沉浸标题栏与窗口控制（仅 Win/macOS/Linux 调用，不影响移动端）
+  window_manager: ^0.4.3
 
 dev_dependencies:
   flutter_test:

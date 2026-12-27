@@ -139,7 +139,11 @@ class AppController extends ChangeNotifier {
       enableTunInbound: _snapshot.settings.tunModeEnabled,
     );
     try {
-      await _core.start(cfgJson);
+      await _core.start(
+        cfgJson,
+        perAppEnabled: _snapshot.settings.perAppProxyEnabled,
+        perAppPackages: _snapshot.settings.perAppPackages,
+      );
       return null;
     } catch (e) {
       _lastError = e.toString();
@@ -323,8 +327,36 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// 对单个节点执行 TCP 握手延迟测速（全 6 端免核心依赖可用），超时或失败返回 -1。
+  /// 获取已安装应用列表（供分应用代理页展示）。
+  Future<List<InstalledAppInfo>> loadInstalledApps() => _core.getInstalledApps();
+
+  /// 对单个节点执行真实协议延迟测速：
+  /// 1) 优先通过核心 UrlTest（经由 sing-box 真实 outbound 握手请求 generate_204），
+  ///    完美支持 Hysteria v1 / Hysteria 2 / TUIC / FlowTLS (h3/udp) 等 UDP/QUIC 协议；
+  /// 2) 仅对纯 TCP 类协议在核心不可用时回退 Socket TCP 握手，避免 UDP 协议误报超时。
   Future<int> testNodeLatency(ProxyNode node) async {
+    final probeCfg = SingBoxConfigGenerator.generate(
+      node: node,
+      settings: _snapshot.settings,
+      enableTunInbound: false,
+    );
+    final realMs = await _core.urlTest(probeCfg, timeoutMs: 5000);
+    if (realMs > 0) {
+      _updateLatencyInMemory(node.id, realMs);
+      return realMs;
+    }
+
+    // UDP/QUIC 协议（Hy1/Hy2/TUIC/FlowTLS-h3/udp）禁止回退 TCP 握手，直接返回真实结果
+    final isUdpBased = node.protocol == ProxyProtocol.hysteria ||
+        node.protocol == ProxyProtocol.hysteria2 ||
+        node.protocol == ProxyProtocol.tuic ||
+        (node.protocol == ProxyProtocol.flowtls &&
+            node.flowTlsTransport != FlowTlsTransport.tcptls);
+    if (isUdpBased) {
+      _updateLatencyInMemory(node.id, -1);
+      return -1;
+    }
+
     final sw = Stopwatch()..start();
     try {
       final sock = await Socket.connect(

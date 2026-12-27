@@ -2,19 +2,43 @@ package com.lkzbox.lkzbox
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Color
 import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 /**
  * LkzBox Android / Android TV 主入口 Activity。
- * 包名 com.lkzbox.lkzbox 与 flutter create --org com.lkzbox --project-name lkzbox 严格一致。
+ * 1. 启用 Edge-to-Edge 全透明状态栏与底部手势导航栏，彻底消除底部横条不沉浸黑框；
+ * 2. 提供 MethodChannel("com.lkzbox/core")：startVpn / stopVpn / urlTest / getInstalledApps。
  */
 class MainActivity : FlutterActivity() {
 
     private var pendingConfig: String? = null
+    private var pendingPerAppEnabled: Boolean = false
+    private var pendingPerAppPackages: ArrayList<String> = arrayListOf()
     private var pendingResult: MethodChannel.Result? = null
+    private val ioExecutor = Executors.newCachedThreadPool()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // 关键：在 super.onCreate 之前开启 Edge-to-Edge 沉浸，确保底部手势条与顶部状态栏完全透明融入主题背景
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        super.onCreate(savedInstanceState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -23,13 +47,18 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "startVpn" -> {
                         val config = call.argument<String>("config").orEmpty()
+                        val perAppEnabled = call.argument<Boolean>("perAppEnabled") ?: false
+                        val perAppPackages = ArrayList(call.argument<List<String>>("perAppPackages") ?: emptyList())
                         val prepareIntent = VpnService.prepare(this)
                         if (prepareIntent != null) {
                             pendingConfig = config
+                            pendingPerAppEnabled = perAppEnabled
+                            pendingPerAppPackages = perAppPackages
                             pendingResult = result
+                            @Suppress("DEPRECATION")
                             startActivityForResult(prepareIntent, REQ_VPN_PERMISSION)
                         } else {
-                            dispatchStartVpn(config)
+                            dispatchStartVpn(config, perAppEnabled, perAppPackages)
                             result.success(null)
                         }
                     }
@@ -40,9 +69,61 @@ class MainActivity : FlutterActivity() {
                         startService(intent)
                         result.success(null)
                     }
+                    "urlTest" -> {
+                        val config = call.argument<String>("config").orEmpty()
+                        val testUrl = call.argument<String>("url") ?: "http://www.gstatic.com/generate_204"
+                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 5000
+                        ioExecutor.execute {
+                            val latency = invokeLibboxUrlTest(config, testUrl, timeoutMs)
+                            runOnUiThread { result.success(latency) }
+                        }
+                    }
+                    "getInstalledApps" -> {
+                        ioExecutor.execute {
+                            val apps = queryInstalledApps()
+                            runOnUiThread { result.success(apps) }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * 通过反射调用 gomobile 编译打入的 libbox.aar 中的 Libbox.urlTest，
+     * 完整支持 Hy1 / Hy2 / TUIC / FlowTLS 三模真实协议握手测速。
+     */
+    private fun invokeLibboxUrlTest(configJson: String, testUrl: String, timeoutMs: Int): Int {
+        return try {
+            val clazz = Class.forName("com.lkzbox.core.libbox.Libbox")
+            val method = clazz.getMethod(
+                "urlTest",
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                Long::class.javaPrimitiveType
+            )
+            val ms = method.invoke(null, configJson, "proxy", testUrl, timeoutMs.toLong()) as Number
+            ms.toInt()
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
+    private fun queryInstalledApps(): List<Map<String, Any>> {
+        val pm = packageManager
+        val list = pm.getInstalledApplications(0)
+        return list.mapNotNull { info ->
+            if (info.packageName == packageName) return@mapNotNull null
+            val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val label = runCatching { pm.getApplicationLabel(info).toString() }
+                .getOrDefault(info.packageName)
+            mapOf(
+                "packageName" to info.packageName,
+                "name" to label,
+                "isSystem" to isSystem
+            )
+        }.sortedBy { (it["name"] as String).lowercase() }
     }
 
     @Deprecated("Deprecated in Java")
@@ -51,10 +132,12 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_VPN_PERMISSION) {
             val res = pendingResult
             val cfg = pendingConfig
+            val perApp = pendingPerAppEnabled
+            val pkgs = pendingPerAppPackages
             pendingResult = null
             pendingConfig = null
             if (resultCode == Activity.RESULT_OK && !cfg.isNullOrBlank()) {
-                dispatchStartVpn(cfg)
+                dispatchStartVpn(cfg, perApp, pkgs)
                 res?.success(null)
             } else {
                 res?.error("VPN_DENIED", "用户取消了 VPN 授权", null)
@@ -62,12 +145,23 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun dispatchStartVpn(configJson: String) {
+    private fun dispatchStartVpn(
+        configJson: String,
+        perAppEnabled: Boolean,
+        perAppPackages: ArrayList<String>
+    ) {
         val intent = Intent(this, LkzBoxVpnService::class.java).apply {
             action = LkzBoxVpnService.ACTION_START
             putExtra(LkzBoxVpnService.EXTRA_CONFIG, configJson)
+            putExtra(LkzBoxVpnService.EXTRA_PER_APP_ENABLED, perAppEnabled)
+            putStringArrayListExtra(LkzBoxVpnService.EXTRA_PER_APP_PACKAGES, perAppPackages)
         }
         startService(intent)
+    }
+
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     companion object {

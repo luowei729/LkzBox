@@ -1,5 +1,17 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 13:26 (北京时间) — 2.0.1
+
+### 全面修复：macOS CI、Android 底部沉浸、Hy1/Hy2 真实测速、Windows 暗夜沉浸标题栏与设置页完善
+
+- **修复 macOS 构建失败**：`.github/workflows/release.yml` 将已下线的 `macos-14` 升级为 `macos-latest`，自动定位 `.app` 产物打包 `.dmg`。
+- **修复 Hy1 / Hy2 / FlowTLS (`h3`/`udp`) 节点测速超时**：
+  - `core-go/libbox/libbox.go` 与 `cmd/lkzbox-core/main.go` 新增真实协议拨号测速接口 `UrlTest`（经由 `sing-box` 真实 outbound 请求 `generate_204`），彻底解决纯 UDP/QUIC 协议用 TCP 握手测速必超时的问题；
+  - `build-android` 接入 `gomobile bind` 编译并打入包含 `with_flowtls` + `hysteria` (Hy1) 的 `libbox.aar`。
+- **修复 Android 底部手势条不沉浸**：`MainActivity.kt` 开启 `WindowCompat.setDecorFitsSystemWindows(window, false)` + 全透明状态栏与导航栏（`isNavigationBarContrastEnforced = false`），`lib/main.dart` 启用 `SystemUiMode.edgeToEdge`。
+- **美化 Windows 桌面端沉浸统一 UI**：引入 `window_manager` 实现暗夜无边框自定义标题栏 `DesktopTitleBar`（彻底消除白色系统标题栏）与 `Microsoft YaHei UI` / `PingFang SC` 清晰中文字体栈。
+- **设置页全功能补全**：新增完整 `RoutingSettingsScreen`（自定义直连/代理/拦截域名规则 + 大陆直连）、`PerAppProxyScreen`（读取已安装应用列表、搜索与系统应用过滤，真实写入 Android `VpnService`）及 SOCKS5/HTTP 自定义入站端口编辑。
+
 ## 2026-12-27 12:58 (北京时间) — 2.0.0（阶段 M3~M5 深化）
 
 ### 新增能力与原生配置补全

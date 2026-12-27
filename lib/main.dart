@@ -1,20 +1,62 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app/app_controller.dart';
 import 'app/theme.dart';
 import 'core/models/app_settings.dart';
 import 'features/home/home_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'widgets/desktop_title_bar.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 1) Android / iOS / 鸿蒙开启 Edge-to-Edge 全透明沉浸（彻底消除底部手势条黑边）
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: false,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
+  );
+
+  // 2) Windows / macOS / Linux 桌面端启用暗夜无边框沉浸窗口（彻底消除白色系统标题栏）
+  if (_isDesktopOS) {
+    await windowManager.ensureInitialized();
+    const windowOptions = WindowOptions(
+      size: Size(940, 680),
+      minimumSize: Size(420, 620),
+      center: true,
+      backgroundColor: LkzTheme.darkBackground,
+      titleBarStyle: TitleBarStyle.hidden,
+      title: 'LkzBox',
+    );
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
+
   runApp(const LkzBoxApp());
 }
 
+bool get _isDesktopOS {
+  try {
+    return Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// LkzBox 全平台客户端主入口。
-/// 手机/HarmonyOS 竖屏保持原 AeroBox 的底部 2 Tab（主页 / 设置）；
-/// 桌面端（Win/macOS/Linux）及 Android TV 横屏（>= 680dp）自动切换为左侧 NavigationRail，操作高效美观。
 class LkzBoxApp extends StatefulWidget {
   const LkzBoxApp({super.key, this.controller});
 
@@ -60,12 +102,13 @@ class _LkzBoxAppState extends State<LkzBoxApp> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
+        final mode = _resolveThemeMode(_controller.settings.themeMode);
         return MaterialApp(
           title: 'LkzBox',
           debugShowCheckedModeBanner: false,
           theme: LkzTheme.lightTheme(),
           darkTheme: LkzTheme.darkTheme(),
-          themeMode: _resolveThemeMode(_controller.settings.themeMode),
+          themeMode: mode,
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
@@ -97,72 +140,105 @@ class _MainShellState extends State<_MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final pages = [
       HomeScreen(controller: widget.controller),
       SettingsScreen(controller: widget.controller),
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 680;
-        if (isWide) {
-          return Scaffold(
-            body: Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: (i) =>
-                      setState(() => _selectedIndex = i),
-                  labelType: NavigationRailLabelType.all,
-                  backgroundColor:
-                      Theme.of(context).colorScheme.surfaceContainerLow,
-                  indicatorColor:
-                      Theme.of(context).colorScheme.secondaryContainer,
-                  leading: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Icon(Icons.flight_rounded, size: 28),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        systemNavigationBarIconBrightness:
+            isDark ? Brightness.light : Brightness.dark,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 680;
+          if (isWide) {
+            return Scaffold(
+              body: Column(
+                children: [
+                  const DesktopTitleBar(),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        NavigationRail(
+                          selectedIndex: _selectedIndex,
+                          onDestinationSelected: (i) =>
+                              setState(() => _selectedIndex = i),
+                          labelType: NavigationRailLabelType.all,
+                          backgroundColor: scheme.surfaceContainerLow,
+                          indicatorColor: scheme.secondaryContainer,
+                          leading: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            child: Icon(
+                              Icons.flight_rounded,
+                              size: 26,
+                              color: scheme.primary,
+                            ),
+                          ),
+                          destinations: const [
+                            NavigationRailDestination(
+                              icon: Icon(Icons.home_outlined),
+                              selectedIcon: Icon(Icons.home_rounded),
+                              label: Text('主页'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.settings_outlined),
+                              selectedIcon: Icon(Icons.settings_rounded),
+                              label: Text('设置'),
+                            ),
+                          ],
+                        ),
+                        Expanded(
+                          child: IndexedStack(
+                            index: _selectedIndex,
+                            children: pages,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  destinations: const [
-                    NavigationRailDestination(
-                      icon: Icon(Icons.home_outlined),
-                      selectedIcon: Icon(Icons.home_rounded),
-                      label: Text('主页'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.settings_outlined),
-                      selectedIcon: Icon(Icons.settings_rounded),
-                      label: Text('设置'),
-                    ),
-                  ],
-                ),
+                ],
+              ),
+            );
+          }
+
+          return Scaffold(
+            body: Column(
+              children: [
+                const DesktopTitleBar(),
                 Expanded(
                   child: IndexedStack(index: _selectedIndex, children: pages),
                 ),
               ],
             ),
+            // NavigationBar 自带 SafeArea 底部延伸，与透明 systemNavigationBar 融为一体，实现完全沉浸
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: '主页',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings_rounded),
+                  label: '设置',
+                ),
+              ],
+            ),
           );
-        }
-
-        return Scaffold(
-          body: IndexedStack(index: _selectedIndex, children: pages),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selectedIndex,
-            onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
-                label: '主页',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings_rounded),
-                label: '设置',
-              ),
-            ],
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }
