@@ -1,0 +1,76 @@
+name: Build Unsigned HarmonyOS HAP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ohos-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: LkzBox
+      - uses: actions/checkout@v4
+        with:
+          repository: luowei729/FlowTLS
+          path: FlowTLS
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache-dependency-path: LkzBox/core-go/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+      - env:
+          CC: aarch64-linux-gnu-gcc
+        run: bash LkzBox/scripts/build-core.sh ohos-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lkzbox-ohos-so
+          path: LkzBox/core-go/bin/liblkzbox-ohos-arm64.so
+
+  build-ohos-hap:
+    needs: build-ohos-core
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+    steps:
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/checkout@v4
+        with:
+          path: LkzBox
+      - uses: actions/download-artifact@v4
+        with:
+          name: lkzbox-ohos-so
+          path: LkzBox/ohos-core-artifact
+      - name: Setup OpenHarmony Flutter SDK
+        run: |
+          git clone --depth 1 -b oh-3.32.0-release https://atomgit.com/openharmony-tpc/flutter_flutter.git /opt/flutter-ohos \
+            || git clone --depth 1 -b dev https://gitee.com/openharmony-sig/flutter_flutter.git /opt/flutter-ohos
+          echo "/opt/flutter-ohos/bin" >> "$GITHUB_PATH"
+          echo "PUB_HOSTED_URL=https://pub.flutter-io.cn" >> "$GITHUB_ENV"
+          echo "FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn" >> "$GITHUB_ENV"
+          echo "FLUTTER_OHOS_STORAGE_BASE_URL=https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com" >> "$GITHUB_ENV"
+      - name: Build Unsigned HarmonyOS HAP
+        working-directory: LkzBox
+        run: |
+          flutter --version
+          mkdir -p /tmp/lkzbox_ohos_custom
+          cp -r ohos/entry/src/main/ets/vpn /tmp/lkzbox_ohos_custom/ || true
+          cp -r ohos/entry/src/main/cpp /tmp/lkzbox_ohos_custom/ || true
+          rm -rf ohos
+          flutter create . --platforms=ohos --org com.lkzbox --project-name lkzbox
+          mkdir -p ohos/entry/src/main/ets ohos/entry/src/main/cpp ohos/entry/libs/arm64-v8a
+          cp -r /tmp/lkzbox_ohos_custom/vpn ohos/entry/src/main/ets/ || true
+          cp -r /tmp/lkzbox_ohos_custom/cpp/* ohos/entry/src/main/cpp/ || true
+          cp ohos-core-artifact/liblkzbox-ohos-arm64.so ohos/entry/libs/arm64-v8a/liblkzbox.so
+          flutter pub get
+          flutter build hap --release --target-platform ohos-arm64
+          mkdir -p dist
+          VER="$(cat VERSION)"
+          HAP_FILE=$(find ohos/entry/build -name "*unsigned.hap" -o -name "*.hap" | head -n 1)
+          echo "Built HAP: $HAP_FILE"
+          cp "$HAP_FILE" "dist/LkzBox-${VER}-ohos-arm64-unsigned.hap"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LkzBox-ohos-hap
+          path: LkzBox/dist/*.hap
