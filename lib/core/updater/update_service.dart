@@ -29,7 +29,12 @@ class ReleaseInfo {
 class UpdateService {
   static const String repoOwner = 'luowei729';
   static const String repoName = 'LkzBox';
-  static const String currentVersion = '2.2.3';
+  /// 当前应用版本号：优先由 CI 构建期通过 `--dart-define=LKZBOX_VERSION=tag` 注入，
+  /// 确保全平台（Android/Win/macOS/Linux）显示与自动更新比较始终与 git tag 逐字节一致。
+  static const String currentVersion = String.fromEnvironment(
+    'LKZBOX_VERSION',
+    defaultValue: '2.2.7',
+  );
   static const String coreVersion = '1.14.4-rev.53';
 
   static const String latestReleaseApi =

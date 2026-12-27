@@ -138,11 +138,11 @@ jobs:
           fi
           python3 scripts/ci-android-sign.py
           flutter pub get
-          BUILD_NUM=$((10 + GITHUB_RUN_NUMBER))
-          flutter build apk --release --split-per-abi --build-number="$BUILD_NUM"
-          mkdir -p dist
           VER="${GITHUB_REF_NAME#v}"
           [[ "$VER" == "main" || -z "$VER" ]] && VER="$(cat VERSION)"
+          BUILD_NUM=$((10 + GITHUB_RUN_NUMBER))
+          flutter build apk --release --split-per-abi --build-name="$VER" --build-number="$BUILD_NUM" --dart-define="LKZBOX_VERSION=$VER"
+          mkdir -p dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/LkzBox-${VER}-android-arm64-v8a.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/LkzBox-${VER}-android-armeabi-v7a.apk"
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk "dist/LkzBox-${VER}-android-x86_64.apk"
@@ -177,8 +177,10 @@ jobs:
             sed -i 's/-Werror//g' linux/CMakeLists.txt
             printf '\nadd_compile_options(-Wno-deprecated-declarations)\n' >> linux/CMakeLists.txt
           fi
+          VER="${GITHUB_REF_NAME#v}"
+          [[ "$VER" == "main" || -z "$VER" ]] && VER="$(cat VERSION)"
           flutter pub get
-          flutter build linux --release
+          flutter build linux --release --dart-define="LKZBOX_VERSION=$VER"
           cp core-go/bin/lkzbox-core-linux-amd64 build/linux/x64/release/bundle/lkzbox-core
           chmod +x build/linux/x64/release/bundle/lkzbox-core
           mkdir -p dist
@@ -221,12 +223,12 @@ jobs:
               Set-Content -Path $manifestPath -Value $m -Encoding UTF8
             }
           }
-          flutter pub get
-          flutter build windows --release
-          Copy-Item core-go/bin/lkzbox-core-windows-amd64.exe build/windows/x64/runner/Release/lkzbox-core.exe
-          New-Item -ItemType Directory -Force dist | Out-Null
           $ver = "${{ github.ref_name }}" -replace '^v', ''
           if (-not $ver -or $ver -eq "main") { $ver = (Get-Content VERSION).Trim() }
+          flutter pub get
+          flutter build windows --release --dart-define="LKZBOX_VERSION=$ver"
+          Copy-Item core-go/bin/lkzbox-core-windows-amd64.exe build/windows/x64/runner/Release/lkzbox-core.exe
+          New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/LkzBox-$ver-windows-amd64.zip" -Force
           # 使用 windows-latest 预装 Inno Setup 6 编译管理员权限安装包 (.exe)
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
@@ -273,8 +275,10 @@ jobs:
           for sz in 16 32 64 128 256 512 1024; do
             sips -z $sz $sz assets/icons/app_icon.png --out "$ICONSET/app_icon_${sz}.png" >/dev/null 2>&1 || true
           done
+          VER="${GITHUB_REF_NAME#v}"
+          [[ "$VER" == "main" || -z "$VER" ]] && VER="$(cat VERSION)"
           flutter pub get
-          flutter build macos --release
+          flutter build macos --release --dart-define="LKZBOX_VERSION=$VER"
           APP_BUNDLE=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
           lipo -create core-go/bin/lkzbox-core-darwin-arm64 core-go/bin/lkzbox-core-darwin-amd64 -output "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
           chmod +x "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
