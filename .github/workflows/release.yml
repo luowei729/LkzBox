@@ -299,6 +299,19 @@ jobs:
         with:
           name: LkzBox-macos
           path: LkzBox/dist/*
+      - name: Attach macOS DMG to GitHub Release (Non-blocking)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in $(seq 1 12); do
+            if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" LkzBox/dist/*.dmg --clobber
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Release not ready yet; DMG kept in workflow artifacts."
 
   build-ohos-core:
     needs: verify-core-and-dart
