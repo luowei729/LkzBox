@@ -105,15 +105,16 @@ class SingBoxConfigGenerator {
       });
     }
 
-    // 3) 可选 HTTP 入站（默认 2081；当桌面开启「系统代理」时强制启用以确保浏览器可用）
-    if (settings.httpInboundEnabled || settings.systemProxyEnabled) {
-      inbounds.add({
-        'type': 'http',
-        'tag': 'http-in',
-        'listen': listenAddr,
-        'listen_port': settings.httpInboundPort,
-      });
-    }
+    // 3) HTTP 入站（默认 2081；用户开启、桌面开系统代理时监听 listenAddr，
+    // 其余情况也默认在 127.0.0.1 开启，供「网络检测」经由当前节点/路由查询真实出口 IP，避免受 Android addDisallowedApplication 影响）
+    inbounds.add({
+      'type': 'http',
+      'tag': 'http-in',
+      'listen': (settings.httpInboundEnabled || settings.systemProxyEnabled)
+          ? listenAddr
+          : '127.0.0.1',
+      'listen_port': settings.httpInboundPort,
+    });
 
     final proxyOutbound = buildOutbound(node);
 

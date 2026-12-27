@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -727,17 +728,30 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 检测当前公网出口 IP（对应主页左下「网络检测」卡片）。
+  /// 检测当前公网出口 IP（对应主页左下「网络检测」卡片）：
+  /// - 已连接时经由本地 sing-box HTTP 入站 (127.0.0.1:httpInboundPort) 请求，确保查到的是当前启动节点的真实出口 IP
+  ///   （解决 Android/鸿蒙 addDisallowedApplication 排除自身以及桌面端 Dart http 不走系统代理导致查到直连 IP 的问题）；
+  /// - 未连接时直连检测本机公网 IP。
   Future<void> detectPublicIp() async {
     if (_checkingIp) return;
     _checkingIp = true;
     notifyListeners();
+    HttpClient? ioClient;
     try {
-      final resp = await http
-          .get(Uri.parse('https://api.ipify.org?format=json'))
-          .timeout(const Duration(seconds: 6));
+      ioClient = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      if (isConnected) {
+        final port = _snapshot.settings.httpInboundPort;
+        ioClient.findProxy = (_) => 'PROXY 127.0.0.1:$port';
+      } else {
+        ioClient.findProxy = (_) => 'DIRECT';
+      }
+      final req = await ioClient
+          .getUrl(Uri.parse('https://api.ipify.org?format=json'))
+          .timeout(const Duration(seconds: 7));
+      final resp = await req.close().timeout(const Duration(seconds: 7));
+      final body = await resp.transform(utf8.decoder).join();
       if (resp.statusCode == 200) {
-        final map = jsonDecode(resp.body) as Map<String, dynamic>;
+        final map = jsonDecode(body) as Map<String, dynamic>;
         _publicIp = (map['ip'] ?? '检测失败').toString();
       } else {
         _publicIp = '检测失败';
@@ -745,6 +759,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       _publicIp = '网络不可达';
     } finally {
+      ioClient?.close(force: true);
       _checkingIp = false;
       notifyListeners();
     }

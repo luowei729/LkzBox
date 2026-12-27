@@ -1,5 +1,12 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 16:25 (北京时间) — 2.2.12
+
+### 修复「网络检测」查出直连 IP 而非当前节点出口 IP 的问题
+
+- `lib/core/config/config_generator.dart` & `lib/app/app_controller.dart`：
+  - 已连接状态下「网络检测」通过 `HttpClient.findProxy` 经由本地 `sing-box` HTTP 入站 (`127.0.0.1:httpInboundPort`) 查询 `api.ipify.org`，彻底解决 Android/鸿蒙因 `addDisallowedApplication` 排除自身以及桌面端 Dart `http` 不走系统代理导致查到直连 IP 的问题，全平台 100% 返回当前生效节点与路由的真实出口 IP。
+
 ## 2026-12-27 16:22 (北京时间) — 2.2.11
 
 ### 全平台极速测速、点击单测延时、原版白底蓝斜飞机图标、托盘放大、布局微调与 CI 缓存提速
