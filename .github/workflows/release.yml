@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '发布版本号（例如 2.0.1）'
+        description: '发布版本号（例如 2.2.1）'
         required: true
-        default: '2.0.1'
+        default: '2.2.1'
 
 permissions:
   contents: write
@@ -129,40 +129,13 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           flutter create . --platforms=android --org com.lkzbox --project-name lkzbox
-          # 统一替换 Android / TV 启动图标为 LkzBox 极简飞机图标
           for d in android/app/src/main/res/mipmap-*; do
             [ -d "$d" ] && cp assets/icons/app_icon.png "$d/ic_launcher.png"
           done
-          if [ -f android/app/libs/libbox.aar ]; then
-            if [ -f android/app/build.gradle.kts ] && ! grep -q "libbox.aar" android/app/build.gradle.kts; then
-              printf '\ndependencies {\n    implementation(files("libs/libbox.aar"))\n}\n' >> android/app/build.gradle.kts
-            elif [ -f android/app/build.gradle ] && ! grep -q "libbox.aar" android/app/build.gradle; then
-              printf '\ndependencies {\n    implementation files("libs/libbox.aar")\n}\n' >> android/app/build.gradle
-            fi
-          fi
-          # 注入持久化 Release Keystore 签名配置，确保后续版本 APK 可直接覆盖安装老版本
-          if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -f android/app/build.gradle.kts ]; then
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
             echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/lkzbox-release.jks
-            python3 - << "PY"
-import os
-p = "android/app/build.gradle.kts"
-txt = open(p).read()
-signing_block = f'''
-    signingConfigs {{
-        create("release") {{
-            storeFile = file("lkzbox-release.jks")
-            storePassword = System.getenv("ANDROID_KEYSTORE_PASS")
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-            keyPassword = System.getenv("ANDROID_KEY_PASS")
-        }}
-    }}
-'''
-if 'create("release")' not in txt:
-    txt = txt.replace('buildTypes {', signing_block + '\n    buildTypes {', 1)
-    txt = txt.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
-    open(p, "w").write(txt)
-PY
           fi
+          python3 scripts/ci-android-sign.py
           flutter pub get
           BUILD_NUM=$((10 + GITHUB_RUN_NUMBER))
           flutter build apk --release --split-per-abi --build-number="$BUILD_NUM"
@@ -197,7 +170,6 @@ PY
         working-directory: LkzBox
         run: |
           flutter create . --platforms=linux --org com.lkzbox --project-name lkzbox
-          # 避免 tray_manager 使用旧版 app_indicator_new 在 Ubuntu 新版头文件中触发 -Werror
           if [ -f linux/CMakeLists.txt ]; then
             sed -i 's/-Werror//g' linux/CMakeLists.txt
             printf '\nadd_compile_options(-Wno-deprecated-declarations)\n' >> linux/CMakeLists.txt
@@ -234,7 +206,6 @@ PY
         working-directory: LkzBox
         run: |
           flutter create . --platforms=windows --org com.lkzbox --project-name lkzbox
-          # 统一替换 Windows 应用图标为 LkzBox 极简飞机图标
           Copy-Item assets/icons/app_icon.ico windows/runner/resources/app_icon.ico -Force
           flutter pub get
           flutter build windows --release
@@ -249,7 +220,7 @@ PY
 
   build-macos:
     needs: build-desktop-core
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     continue-on-error: true
     timeout-minutes: 20
     steps:
@@ -260,14 +231,17 @@ PY
         with:
           name: lkzbox-core-darwin-arm64
           path: LkzBox/core-go/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: lkzbox-core-darwin-amd64
+          path: LkzBox/core-go/bin
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build LkzBox macOS
+      - name: Build LkzBox macOS (Universal Core)
         working-directory: LkzBox
         run: |
           flutter create . --platforms=macos --org com.lkzbox --project-name lkzbox
-          # 统一替换 macOS AppIcon 为 LkzBox 极简飞机图标
           ICONSET="macos/Runner/Assets.xcassets/AppIcon.appiconset"
           for sz in 16 32 64 128 256 512 1024; do
             sips -z $sz $sz assets/icons/app_icon.png --out "$ICONSET/app_icon_${sz}.png" >/dev/null 2>&1 || true
@@ -275,12 +249,12 @@ PY
           flutter pub get
           flutter build macos --release
           APP_BUNDLE=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
-          cp core-go/bin/lkzbox-core-darwin-arm64 "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
+          lipo -create core-go/bin/lkzbox-core-darwin-arm64 core-go/bin/lkzbox-core-darwin-amd64 -output "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
           chmod +x "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
           mkdir -p dist
           VER="${GITHUB_REF_NAME#v}"
           [[ "$VER" == "main" || -z "$VER" ]] && VER="$(cat VERSION)"
-          hdiutil create -volname "LkzBox" -srcfolder "$APP_BUNDLE" -ov -format UDZO "dist/LkzBox-${VER}-macos-arm64.dmg"
+          hdiutil create -volname "LkzBox" -srcfolder "$APP_BUNDLE" -ov -format UDZO "dist/LkzBox-${VER}-macos-universal.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: LkzBox-macos
@@ -338,14 +312,14 @@ PY
           path: LkzBox/ohos-core-artifact
       - name: Setup OpenHarmony Flutter SDK (oh-3.32.0-release)
         run: |
-          git clone --depth 1 -b oh-3.32.0-release https://gitcode.com/openharmony-tpc/flutter_flutter.git /opt/flutter-ohos
+          git -c http.userAgent="Mozilla/5.0" clone --depth 1 -b oh-3.32.0-release https://gitcode.com/openharmony-tpc/flutter_flutter.git /opt/flutter-ohos \
+            || git -c http.userAgent="Mozilla/5.0" clone --depth 1 -b oh-3.27.0-release https://gitee.com/openharmony-sig/flutter_flutter.git /opt/flutter-ohos
           echo "/opt/flutter-ohos/bin" >> "$GITHUB_PATH"
           echo "PUB_HOSTED_URL=https://pub.flutter-io.cn" >> "$GITHUB_ENV"
           echo "FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn" >> "$GITHUB_ENV"
       - name: Build Unsigned HarmonyOS HAP
         working-directory: LkzBox
         run: |
-          # 暂存自定义的 VPN 扩展与 NAPI 源码，生成标准 Flutter OHOS 宿主后再还原并置入 liblkzbox.so
           mkdir -p /tmp/lkzbox_ohos_custom
           cp -r ohos/entry/src/main/ets/vpn /tmp/lkzbox_ohos_custom/ || true
           cp -r ohos/entry/src/main/cpp /tmp/lkzbox_ohos_custom/ || true
