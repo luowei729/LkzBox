@@ -12,16 +12,33 @@ import '../node_editor/node_edit_screen.dart';
 /// - 远程订阅添加/刷新/编辑/删除 + 流量进度条与到期日显示；
 /// - 剪贴板/文本批量导入；
 /// - 分组节点页支持实时搜索、按延迟/名称排序、批量多选删除/复制、单节点导出 URI / sing-box JSON。
-class SubscriptionScreen extends StatelessWidget {
+class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({super.key, required this.controller});
 
   final AppController controller;
 
   @override
+  State<SubscriptionScreen> createState() => _SubscriptionScreenState();
+}
+
+class _SubscriptionScreenState extends State<SubscriptionScreen> {
+  final Set<String> _refreshingGroupIds = <String>{};
+  String? _busyHint;
+
+  AppController get controller => widget.controller;
+
+  @override
   Widget build(BuildContext context) {
+    final isBusy = _busyHint != null || _refreshingGroupIds.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         title: const Text('订阅管理'),
+        bottom: isBusy
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(3),
+                child: LinearProgressIndicator(minHeight: 3),
+              )
+            : null,
         actions: [
           IconButton(
             tooltip: '导入文本/链接',
@@ -58,17 +75,47 @@ class SubscriptionScreen extends StatelessWidget {
           if (groups.isEmpty) {
             return Center(
               child: Text(
-                '暂无订阅或节点，点击右下角「添加订阅」或右上角导入',
+                _busyHint ?? '暂无订阅或节点，点击右下角「添加订阅」或右上角导入',
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
             );
           }
-          return ListView.separated(
+          return Column(
+            children: [
+              if (_busyHint != null)
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  color: scheme.surfaceContainerHigh,
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _busyHint!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             itemCount: groups.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
               final g = groups[index];
+              final isRefreshing = _refreshingGroupIds.contains(g.id);
               final groupNodes =
                   controller.nodes.where((n) => n.groupId == g.id).toList();
               final used = (g.uploadBytes ?? 0) + (g.downloadBytes ?? 0);
@@ -112,11 +159,15 @@ class SubscriptionScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${groupNodes.length} 个节点'
-                                '${g.isLocal ? ' · 本地分组（支持增删改）' : ''}',
+                                isRefreshing
+                                    ? '正在拉取并解析最新节点...'
+                                    : '${groupNodes.length} 个节点'
+                                        '${g.isLocal ? ' · 本地分组（支持增删改）' : ''}',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: scheme.onSurfaceVariant,
+                                  color: isRefreshing
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
                                 ),
                               ),
                             ],
@@ -126,37 +177,65 @@ class SubscriptionScreen extends StatelessWidget {
                           IconButton(
                             tooltip: '编辑订阅',
                             icon: const Icon(Icons.edit_outlined, size: 20),
-                            onPressed: () => _showAddOrEditSubscriptionDialog(
-                              context,
-                              existing: g,
-                            ),
+                            onPressed: isRefreshing
+                                ? null
+                                : () => _showAddOrEditSubscriptionDialog(
+                                      context,
+                                      existing: g,
+                                    ),
                           ),
                           IconButton(
-                            tooltip: '刷新订阅',
-                            icon: const Icon(Icons.refresh_rounded, size: 20),
-                            onPressed: () async {
-                              try {
-                                final count =
-                                    await controller.addOrRefreshSubscription(
-                                  name: g.name,
-                                  url: g.url,
-                                  existingGroupId: g.id,
-                                );
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('已更新「${g.name}」：$count 个节点'),
+                            tooltip: isRefreshing ? '正在刷新...' : '刷新订阅',
+                            icon: isRefreshing
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
                                     ),
-                                  );
-                                }
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('更新失败：$e')),
-                                  );
-                                }
-                              }
-                            },
+                                  )
+                                : const Icon(Icons.refresh_rounded, size: 20),
+                            onPressed: isRefreshing
+                                ? null
+                                : () async {
+                                    setState(() {
+                                      _refreshingGroupIds.add(g.id);
+                                      _busyHint = '正在更新订阅「${g.name}」...';
+                                    });
+                                    try {
+                                      final count = await controller
+                                          .addOrRefreshSubscription(
+                                        name: g.name,
+                                        url: g.url,
+                                        existingGroupId: g.id,
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                '已更新「${g.name}」：$count 个节点'),
+                                          ),
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(content: Text('更新失败：$e')),
+                                        );
+                                      }
+                                    } finally {
+                                      if (mounted) {
+                                        setState(() {
+                                          _refreshingGroupIds.remove(g.id);
+                                          if (_refreshingGroupIds.isEmpty) {
+                                            _busyHint = null;
+                                          }
+                                        });
+                                      }
+                                    }
+                                  },
                           ),
                           IconButton(
                             tooltip: '删除订阅',
@@ -209,6 +288,9 @@ class SubscriptionScreen extends StatelessWidget {
                 ),
               );
             },
+          ),
+              ),
+            ],
           );
         },
       ),
@@ -260,7 +342,13 @@ class SubscriptionScreen extends StatelessWidget {
             onPressed: () async {
               final url = urlCtrl.text.trim();
               if (url.isEmpty) return;
+              final subName = nameCtrl.text.trim().isEmpty
+                  ? '新订阅'
+                  : nameCtrl.text.trim();
               Navigator.pop(ctx);
+              if (mounted) {
+                setState(() => _busyHint = '正在拉取订阅「$subName」...');
+              }
               try {
                 final count = await controller.addOrRefreshSubscription(
                   name: nameCtrl.text,
@@ -277,6 +365,10 @@ class SubscriptionScreen extends StatelessWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('订阅拉取失败：$e')),
                   );
+                }
+              } finally {
+                if (mounted) {
+                  setState(() => _busyHint = null);
                 }
               }
             },
