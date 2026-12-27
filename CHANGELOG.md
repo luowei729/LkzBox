@@ -1,5 +1,20 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 16:22 (北京时间) — 2.2.11
+
+### 全平台极速测速、点击单测延时、原版白底蓝斜飞机图标、托盘放大、布局微调与 CI 缓存提速
+
+- **Bettbox 级全平台极速测速 & 点击延时单测**（`libbox.go`、`app_controller.dart`、`subscription_screen.dart`、`home_screen.dart`）：
+  - 全平台统一 16 并发、3.0s 超时单次直测，40+ 节点 2~5 秒内瀑布式全部出结果；
+  - 节点列表与主页节点选择器的延迟区域改为可点击胶囊（未测显示「测速」，已测显示 `xxxms`/`超时`），点击任意节点延迟即可单独测该节点延时；
+- **视觉与图标打磨**（`scripts/gen_icons.py`、`main.dart`、`home_screen.dart`、`subscription_screen.dart`）：
+  - 全平台桌面图标改为原 AeroBox 风格：**纯白底 (`#FFFFFF`) + 蓝色 (`#157BDE`) 右上 45° 斜向飞机**；
+  - Windows 4 色系统托盘图标飞机放大至占满画布 ~92%，解决托盘图标偏小问题；
+  - 移除 Windows 左侧导航栏重复的飞机 Logo；调整主页大圆飞机位置居中偏上对齐原项目；
+  - 订阅管理页在无本地节点时自动隐藏「本地节点」分组，不再白占空间；
+- **GitHub Actions 构建提速**（`.github/workflows/release.yml`）：
+  - 全平台开启 Flutter SDK 缓存（`cache: true`），Android 新增 Gradle / Go build / gomobile 二进制缓存，已搁置的 `build-ohos-hap` 改为仅手动触发，大幅缩短 CI 发版耗时。
+
 ## 2026-12-27 16:04 (北京时间) — 2.2.10
 
 ### 修复 Windows 安装包缺失 `lkzbox.exe`（MSVC `/MANIFESTUAC` 替代手工改 manifest）

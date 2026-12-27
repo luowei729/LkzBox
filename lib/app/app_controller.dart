@@ -634,7 +634,7 @@ class AppController extends ChangeNotifier {
       final res = await _core.batchUrlTest(
         batch.configJson,
         batch.tagToNodeId.keys.toList(),
-        timeoutMs: 6000,
+        timeoutMs: 3000,
         concurrency: 1,
       );
       final ms = res['n0'] ?? -1;
@@ -690,12 +690,12 @@ class AppController extends ChangeNotifier {
       final batch = SingBoxConfigGenerator.generateForBatchUrlTest(
         nodes: testable,
       );
-      _appendLog('[测速] 启动单核极速批量测速：共 ${testable.length} 个节点（并发=12，超时=3.5s）');
+      _appendLog('[测速] 启动单核极速批量测速：共 ${testable.length} 个节点（并发=16，超时=3.0s）');
       await _core.batchUrlTest(
         batch.configJson,
         batch.tagToNodeId.keys.toList(),
-        timeoutMs: 3500,
-        concurrency: 12,
+        timeoutMs: 3000,
+        concurrency: 16,
         onResult: (tag, ms) {
           if (epoch != _delayTestEpoch) return;
           final nodeId = batch.tagToNodeId[tag];

@@ -49,8 +49,20 @@ class SubscriptionScreen extends StatelessWidget {
       body: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          final groups = controller.groups;
+          // 没有本地节点时隐藏「本地节点」分组，不白白占用订阅管理列表空间
+          final groups = controller.groups.where((g) {
+            if (!g.isLocal) return true;
+            return controller.nodes.any((n) => n.groupId == g.id);
+          }).toList();
           final scheme = Theme.of(context).colorScheme;
+          if (groups.isEmpty) {
+            return Center(
+              child: Text(
+                '暂无订阅或节点，点击右下角「添加订阅」或右上角导入',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            );
+          }
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             itemCount: groups.length,
@@ -545,19 +557,26 @@ class _GroupNodesScreenState extends State<_GroupNodesScreen> {
                                     ],
                                   ),
                                 ),
-                                if (n.latencyMs != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 6),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () =>
+                                      widget.controller.testNodeLatency(n),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 6),
                                     child: Text(
-                                      n.latencyMs == 0
-                                          ? '测速中...'
-                                          : (n.latencyMs! > 0
-                                              ? '${n.latencyMs}ms'
-                                              : '超时'),
+                                      n.latencyMs == null
+                                          ? '测速'
+                                          : (n.latencyMs == 0
+                                              ? '测速中...'
+                                              : (n.latencyMs! > 0
+                                                  ? '${n.latencyMs}ms'
+                                                  : '超时')),
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
-                                        color: n.latencyMs == 0
+                                        color: (n.latencyMs == null ||
+                                                n.latencyMs == 0)
                                             ? scheme.onSurfaceVariant
                                             : (n.latencyMs! < 0
                                                 ? scheme.error
@@ -565,6 +584,7 @@ class _GroupNodesScreenState extends State<_GroupNodesScreen> {
                                       ),
                                     ),
                                   ),
+                                ),
                                 if (!_multiSelect) ...[
                                   PopupMenuButton<String>(
                                     icon: const Icon(Icons.more_vert_rounded,

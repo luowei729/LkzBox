@@ -200,14 +200,7 @@ class _MainShellState extends State<_MainShell> {
                           labelType: NavigationRailLabelType.all,
                           backgroundColor: scheme.surfaceContainerLow,
                           indicatorColor: scheme.secondaryContainer,
-                          leading: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            child: Icon(
-                              Icons.flight_rounded,
-                              size: 26,
-                              color: scheme.primary,
-                            ),
-                          ),
+                          leading: const SizedBox(height: 8),
                           destinations: [
                             NavigationRailDestination(
                               icon: const Icon(Icons.home_outlined),

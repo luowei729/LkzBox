@@ -42,9 +42,12 @@ class HomeScreen extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        // ── 顶部大圆连接按钮区域 ──
+                        // ── 上方大圆连接按钮区域（增加顶部留白，1:1 对齐原 AeroBox 中部偏上视觉重心） ──
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          padding: EdgeInsets.only(
+                            top: PlatformCapabilities.isDesktop ? 56 : 96,
+                            bottom: 24,
+                          ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -415,19 +418,25 @@ class HomeScreen extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            if (n.latencyMs != null)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => controller.testNodeLatency(n),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 6),
                                 child: Text(
-                                  n.latencyMs == 0
-                                      ? '测速中...'
-                                      : (n.latencyMs! > 0
-                                          ? '${n.latencyMs}ms'
-                                          : '超时'),
+                                  n.latencyMs == null
+                                      ? '测速'
+                                      : (n.latencyMs == 0
+                                          ? '测速中...'
+                                          : (n.latencyMs! > 0
+                                              ? '${n.latencyMs}ms'
+                                              : '超时')),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: n.latencyMs == 0
+                                    color: (n.latencyMs == null ||
+                                            n.latencyMs == 0)
                                         ? scheme.onSurfaceVariant
                                         : (n.latencyMs! < 0
                                             ? scheme.error
@@ -435,6 +444,7 @@ class HomeScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            ),
                             IconButton(
                               tooltip: '编辑节点',
                               icon: const Icon(Icons.edit_outlined, size: 20),

@@ -267,22 +267,22 @@ func batchUrlTestStream(
 		testURL = "http://www.gstatic.com/generate_204"
 	}
 	if timeoutMs <= 0 {
-		timeoutMs = 3500
+		timeoutMs = 3000
 	}
 	if concurrency <= 0 {
-		concurrency = 12
-	}
-	if concurrency > 16 {
 		concurrency = 16
 	}
-
-	// 全局保护超时：防止个别异常节点拖死整个批量测速
-	totalTimeout := time.Duration(timeoutMs*2+len(tags)*350) * time.Millisecond
-	if totalTimeout < 12*time.Second {
-		totalTimeout = 12 * time.Second
+	if concurrency > 24 {
+		concurrency = 24
 	}
-	if totalTimeout > 45*time.Second {
-		totalTimeout = 45 * time.Second
+
+	// 全局保护超时：16 并发 + 3s 超时下 40+ 节点通常 2~5 秒全部完成
+	totalTimeout := time.Duration(timeoutMs*2+len(tags)*200) * time.Millisecond
+	if totalTimeout < 10*time.Second {
+		totalTimeout = 10 * time.Second
+	}
+	if totalTimeout > 30*time.Second {
+		totalTimeout = 30 * time.Second
 	}
 	baseCtx, cancel := context.WithTimeout(context.Background(), totalTimeout)
 	defer cancel()
@@ -344,20 +344,9 @@ func batchUrlTestStream(
 				if tcptlsTags[t] {
 					tcptlsMu.Lock()
 				}
-				t0 := time.Now()
 				attemptMs, err := probeOutboundOnce(baseCtx, out, testURL, perTimeout)
-				// 仅对快速失败（<1s 内的瞬时连接重置/握手抖动）做 1 次快速重试；
-				// 已超时的节点不再二次空等，确保 40+ 节点 3~5 秒内极速测完。
-				if err != nil && baseCtx.Err() == nil && time.Since(t0) < time.Second {
-					retryTimeout := perTimeout
-					if retryTimeout > 2500*time.Millisecond {
-						retryTimeout = 2500 * time.Millisecond
-					}
-					if secondMs, err2 := probeOutboundOnce(baseCtx, out, testURL, retryTimeout); err2 == nil {
-						attemptMs = secondMs
-					} else {
-						attemptMs = -1
-					}
+				if err != nil {
+					attemptMs = -1
 				}
 				if tcptlsTags[t] {
 					tcptlsMu.Unlock()

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-生成 LkzBox 全平台统一极简飞机图标与 4 色系统托盘图标（纯 Python 零外部依赖）。
-配色与状态严格对应需求：
-- white  (#E2E2E9): 未开启（系统代理与 TUN 均关闭）
-- green  (#4ADE80): 仅开启系统代理
-- yellow (#FACC15): 仅开启虚拟网卡 (TUN)
-- red    (#F87171): 系统代理与虚拟网卡 (TUN) 同时开启
+生成 LkzBox 全平台统一图标与 4 色大尺寸系统托盘图标（纯 Python 零外部依赖）。
+1. 主应用图标：1:1 复刻原 AeroBox 风格 —— 纯白圆角底 (#FFFFFF) + 蓝色 (#157BDE) 右上 45° 斜向飞机；
+2. 4 色托盘图标：透明底 + 占满画布 ~92% 的饱满大飞机，解决 Windows 托盘图标偏小问题：
+   - white  (#E2E2E9): 均关闭
+   - green  (#4ADE80): 仅系统代理
+   - yellow (#FACC15): 仅虚拟网卡 (TUN)
+   - red    (#F87171): 系统代理 + TUN 双开
 """
 import math
 import os
@@ -14,6 +15,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "assets", "icons")
+ANDROID_RES = os.path.join(ROOT, "android", "app", "src", "main", "res")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 
@@ -30,40 +32,49 @@ def point_in_poly(x, y, poly):
     return inside
 
 
-def inside_plane(nx, ny):
-    """在 [-1, 1] 归一化坐标系中判断点是否在极简向上飞机轮廓内（匹配 Material flight 图标）。"""
+def inside_plane(nx, ny, scale=1.0, angle_deg=0.0):
+    """在 [-1, 1] 归一化坐标系中判断点是否在飞机轮廓内，支持缩放与旋转角度。"""
+    if angle_deg != 0.0:
+        rad = math.radians(-angle_deg)
+        c, s = math.cos(rad), math.sin(rad)
+        rx = nx * c - ny * s
+        ry = nx * s + ny * c
+        nx, ny = rx, ry
+    nx /= scale
+    ny /= scale
+
     ax = abs(nx)
-    # 1. 机身（圆头胶囊）
-    if ax <= 0.115 and -0.68 <= ny <= 0.56:
-        if ny < -0.56:
+    # 1. 机身（饱满圆头胶囊）
+    if ax <= 0.13 and -0.72 <= ny <= 0.62:
+        if ny < -0.58:
             dx = ax
-            dy = (ny + 0.56)
-            if dx * dx + dy * dy <= 0.115 * 0.115:
+            dy = ny + 0.58
+            if dx * dx + dy * dy <= 0.13 * 0.13:
                 return True
             return False
         return True
     # 2. 主机翼（对称后掠翼）
     wing = [
-        (0.08, -0.24),
-        (0.76, 0.10),
-        (0.76, 0.25),
-        (0.08, 0.04),
+        (0.08, -0.25),
+        (0.80, 0.12),
+        (0.80, 0.28),
+        (0.08, 0.06),
     ]
     if point_in_poly(ax, ny, wing):
         return True
     # 3. 尾翼
     tail = [
-        (0.06, 0.42),
-        (0.32, 0.56),
-        (0.32, 0.67),
-        (0.06, 0.57),
+        (0.06, 0.44),
+        (0.35, 0.60),
+        (0.35, 0.72),
+        (0.06, 0.61),
     ]
     if point_in_poly(ax, ny, tail):
         return True
     return False
 
 
-def inside_rounded_rect(nx, ny, radius=0.38):
+def inside_rounded_rect(nx, ny, radius=0.40):
     ax, ay = abs(nx), abs(ny)
     lim = 0.96 - radius
     if ax <= lim or ay <= lim:
@@ -72,7 +83,7 @@ def inside_rounded_rect(nx, ny, radius=0.38):
     return dx * dx + dy * dy <= radius * radius
 
 
-def render_rgba(size, fg_rgb, bg_rgba=None):
+def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0):
     """2x2 超采样抗锯齿渲染 RGBA 像素缓冲。"""
     buf = bytearray(size * size * 4)
     r_fg, g_fg, b_fg = fg_rgb
@@ -83,7 +94,7 @@ def render_rgba(size, fg_rgb, bg_rgba=None):
                 for sx in (0.25, 0.75):
                     nx = ((x + sx) / size) * 2.0 - 1.0
                     ny = ((y + sy) / size) * 2.0 - 1.0
-                    if inside_plane(nx, ny):
+                    if inside_plane(nx, ny, scale=scale, angle_deg=angle_deg):
                         ar += r_fg
                         ag += g_fg
                         ab += b_fg
@@ -147,32 +158,53 @@ def write_ico(path, png_items):
 
 
 def main():
-    # 1. 主应用图标（深色背景 + 纯白飞机）
-    bg = (26, 28, 32, 255)  # #1A1C20
-    white = (242, 244, 248)
+    # 1. 主应用图标：原 AeroBox 风格 —— 纯白圆角底 (#FFFFFF) + 蓝色 (#157BDE) 右上 45° 斜向飞机
+    white_bg = (255, 255, 255, 255)
+    aero_blue = (21, 123, 222)  # #157BDE
     for sz, name in [(512, "app_icon.png"), (192, "app_icon_192.png")]:
-        png = encode_png(sz, render_rgba(sz, white, bg))
+        png = encode_png(sz, render_rgba(sz, aero_blue, white_bg, scale=0.86, angle_deg=45.0))
         with open(os.path.join(OUT_DIR, name), "wb") as f:
             f.write(png)
 
-    app_ico_items = [(s, encode_png(s, render_rgba(s, white, bg))) for s in (256, 64, 48, 32, 16)]
+    app_ico_items = [
+        (s, encode_png(s, render_rgba(s, aero_blue, white_bg, scale=0.86, angle_deg=45.0)))
+        for s in (256, 64, 48, 32, 16)
+    ]
     write_ico(os.path.join(OUT_DIR, "app_icon.ico"), app_ico_items)
 
-    # 2. 4 色托盘飞机图标（透明底 + 4 种状态色）
+    # 同步更新 Android mipmap 各分辨率桌面图标
+    android_mipmaps = {
+        "mipmap-mdpi": 48,
+        "mipmap-hdpi": 72,
+        "mipmap-xhdpi": 96,
+        "mipmap-xxhdpi": 144,
+        "mipmap-xxxhdpi": 192,
+    }
+    for folder, sz in android_mipmaps.items():
+        dst_dir = os.path.join(ANDROID_RES, folder)
+        if os.path.isdir(dst_dir):
+            png = encode_png(sz, render_rgba(sz, aero_blue, white_bg, scale=0.86, angle_deg=45.0))
+            with open(os.path.join(dst_dir, "ic_launcher.png"), "wb") as f:
+                f.write(png)
+
+    # 2. 4 色托盘飞机图标（透明底 + 放大至 scale=1.22 占满画布 ~92%，解决 Windows 托盘图标偏小问题）
     tray_colors = {
-        "tray_white": (226, 226, 233),   # 均关闭：白色
+        "tray_white": (236, 238, 245),   # 均关闭：白色
         "tray_green": (74, 222, 128),    # 仅系统代理：绿色
         "tray_yellow": (250, 204, 21),   # 仅虚拟网卡 TUN：黄色
         "tray_red": (248, 113, 113),     # 系统代理 + TUN 双开：红色
     }
     for name, rgb in tray_colors.items():
-        png64 = encode_png(64, render_rgba(64, rgb, None))
+        png64 = encode_png(64, render_rgba(64, rgb, None, scale=1.22, angle_deg=0.0))
         with open(os.path.join(OUT_DIR, f"{name}.png"), "wb") as f:
             f.write(png64)
-        ico_items = [(s, encode_png(s, render_rgba(s, rgb, None))) for s in (64, 32, 16)]
+        ico_items = [
+            (s, encode_png(s, render_rgba(s, rgb, None, scale=1.22, angle_deg=0.0)))
+            for s in (64, 48, 32, 24, 16)
+        ]
         write_ico(os.path.join(OUT_DIR, f"{name}.ico"), ico_items)
 
-    print("Generated LkzBox airplane icons in", OUT_DIR)
+    print("Generated AeroBox-style blue/white icons & large 4-color tray icons in", OUT_DIR)
 
 
 if __name__ == "__main__":
