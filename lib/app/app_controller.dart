@@ -670,15 +670,32 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // 预过滤当前平台原生不支持的节点（如移动端 FlowTLS tcptls、Windows IPv6 tcptls），
+      // 0ms 直接标不可用，避免送进内核白等超时拖慢整批测速速度。
+      final testable = <ProxyNode>[];
+      for (final n in targetNodes) {
+        final unsupportedTcptls = n.protocol == ProxyProtocol.flowtls &&
+            n.flowTlsTransport == FlowTlsTransport.tcptls &&
+            (!PlatformCapabilities.supportsFlowTlsFakeTcp ||
+                (PlatformCapabilities.isWindows && n.server.contains(':')));
+        if (unsupportedTcptls) {
+          _pendingDelayNodeIds.remove(n.id);
+          _updateLatencyInMemory(n.id, -1);
+        } else {
+          testable.add(n);
+        }
+      }
+      if (testable.isEmpty) return;
+
       final batch = SingBoxConfigGenerator.generateForBatchUrlTest(
-        nodes: targetNodes,
+        nodes: testable,
       );
-      _appendLog('[测速] 启动单核批量测速：共 ${targetNodes.length} 个节点（并发=6，偶发丢包自动重试）');
+      _appendLog('[测速] 启动单核极速批量测速：共 ${testable.length} 个节点（并发=12，超时=3.5s）');
       await _core.batchUrlTest(
         batch.configJson,
         batch.tagToNodeId.keys.toList(),
-        timeoutMs: 6000,
-        concurrency: 6,
+        timeoutMs: 3500,
+        concurrency: 12,
         onResult: (tag, ms) {
           if (epoch != _delayTestEpoch) return;
           final nodeId = batch.tagToNodeId[tag];

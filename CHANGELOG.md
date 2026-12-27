@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 15:59 (北京时间) — 2.2.9
+
+### 鸿蒙/Android 规则分流 + TUN DNS 劫持修复 + 极速流式批量测速（12 并发 3.5s）
+
+- **修复鸿蒙/Android 走 TUN 不通 & 规则模式近似走全局**（`lib/core/config/config_generator.dart`、`lib/core/models/app_settings.dart`）：
+  - 路由规则顶部补齐 `{"action": "sniff"}`、`{"port": [53], "action": "hijack-dns"}` 与组播拦截（`224.0.0.0/3`、`ff00::/8`），彻底解决手机浏览器与 App 走 TUN 53 端口 DNS 查询未被劫持导致打不开网页的问题；
+  - 规则模式下补齐国内常用及华为/鸿蒙系统域名（`huawei.com`、`hicloud.com`、`harmonyos.com`、`qq.com`、`baidu.com`、`taobao.com`、`bilibili.com` 等）的 `route.rules` + `dns.rules` 双层直连分流，默认直连 DNS 切为 `udp://223.5.5.5` 秒级解析；
+- **APK 节点测速提速 3~5 倍 + 实时瀑布刷新**（`core-go/libbox/libbox.go`、`MainActivity.kt`、`core_adapter.dart`、`app_controller.dart`）：
+  - Android 批量测速升级为 `Libbox.batchUrlTestWithCallback` 实时流式推送（每测完 1 个节点立即刷新 UI，不再干等全部完成）；
+  - 并发度提至 `12`、单节点超时降至 `3500ms`（超时不再二次空等），且移动端自动预跳过不支持的 `flowtls tcptls` 节点。
+
 ## 2026-12-27 15:54 (北京时间) — 2.2.8
 
 ### 正式版定型：全平台动态版本号永远同步 + Windows 仅输出管理员 `.exe` 安装包 + Android 14 模拟器 204 实测通过

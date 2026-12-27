@@ -13,6 +13,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -84,10 +86,11 @@ class MainActivity : FlutterActivity() {
                         val config = call.argument<String>("config").orEmpty()
                         val tagsCsv = call.argument<String>("tagsCsv").orEmpty()
                         val testUrl = call.argument<String>("url") ?: "http://www.gstatic.com/generate_204"
-                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 6000
-                        val concurrency = call.argument<Int>("concurrency") ?: 6
+                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 3500
+                        val concurrency = call.argument<Int>("concurrency") ?: 12
+                        val batchId = call.argument<String>("batchId").orEmpty()
                         ioExecutor.execute {
-                            val jsonMap = invokeLibboxBatchUrlTest(config, tagsCsv, testUrl, timeoutMs, concurrency)
+                            val jsonMap = invokeLibboxBatchUrlTest(config, tagsCsv, testUrl, timeoutMs, concurrency, batchId)
                             runOnUiThread { result.success(jsonMap) }
                         }
                     }
@@ -134,36 +137,77 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * 调用单实例并发批量测速 Libbox.batchUrlTest，返回 {"n0":120,"n1":-1} JSON 字符串。
+     * 调用单实例并发批量测速 Libbox.batchUrlTestWithCallback，每测完 1 个节点立刻通过
+     * onBatchTestResult 实时推送给 Flutter UI，不再等全部 40+ 节点测完才显示结果。
      */
     private fun invokeLibboxBatchUrlTest(
         configJson: String,
         tagsCsv: String,
         testUrl: String,
         timeoutMs: Int,
-        concurrency: Int
+        concurrency: Int,
+        batchId: String
     ): String {
+        val collected = ConcurrentHashMap<String, Int>()
         return try {
             val clazz = Class.forName("com.lkzbox.core.libbox.Libbox")
+            val cbIf = Class.forName("com.lkzbox.core.libbox.BatchTestCallback")
+            val cbProxy = Proxy.newProxyInstance(
+                cbIf.classLoader,
+                arrayOf(cbIf)
+            ) { proxy, method, args ->
+                when (method.name) {
+                    "onResult" -> {
+                        val tag = args?.getOrNull(0)?.toString().orEmpty()
+                        val ms = (args?.getOrNull(1) as? Number)?.toInt() ?: -1
+                        if (tag.isNotEmpty()) {
+                            collected[tag] = ms
+                            mainHandler.post {
+                                runCatching {
+                                    coreChannel?.invokeMethod(
+                                        "onBatchTestResult",
+                                        mapOf("batchId" to batchId, "tag" to tag, "ms" to ms)
+                                    )
+                                }
+                            }
+                        }
+                        null
+                    }
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> (proxy === args?.firstOrNull())
+                    "toString" -> "LkzBoxBatchTestCallback($batchId)"
+                    else -> null
+                }
+            }
             val method = clazz.getMethod(
-                "batchUrlTest",
+                "batchUrlTestWithCallback",
                 String::class.java,
                 String::class.java,
                 String::class.java,
                 Long::class.javaPrimitiveType,
-                Long::class.javaPrimitiveType
+                Long::class.javaPrimitiveType,
+                cbIf
             )
-            (method.invoke(
+            method.invoke(
                 null,
                 configJson,
                 tagsCsv,
                 testUrl,
                 timeoutMs.toLong(),
-                concurrency.toLong()
-            ) as? String).orEmpty()
+                concurrency.toLong(),
+                cbProxy
+            )
+            val sb = StringBuilder("{")
+            var first = true
+            for ((k, v) in collected) {
+                if (!first) sb.append(',')
+                first = false
+                sb.append('"').append(k).append("\":").append(v)
+            }
+            sb.append('}').toString()
         } catch (t: Throwable) {
             val real = (t as? InvocationTargetException)?.targetException ?: t
-            Log.e(TAG, "Libbox.batchUrlTest failed: ${real.javaClass.simpleName}: ${real.message}", real)
+            Log.e(TAG, "Libbox.batchUrlTestWithCallback failed: ${real.javaClass.simpleName}: ${real.message}", real)
             "{}"
         }
     }

@@ -55,7 +55,7 @@ class AppSettings {
     this.themeMode = AppThemePreference.dark,
     this.localeCode = 'system',
     this.remoteDns = 'https://1.1.1.1/dns-query',
-    this.directDns = 'https://223.5.5.5/dns-query',
+    this.directDns = 'udp://223.5.5.5',
     this.socksInboundEnabled = false,
     this.socksInboundPort = 2080,
     this.httpInboundEnabled = false,

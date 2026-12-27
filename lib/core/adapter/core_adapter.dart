@@ -439,10 +439,20 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
   final _stateCtrl = StreamController<CoreConnectionState>.broadcast();
   final _statsCtrl = StreamController<CoreRuntimeStats>.broadcast();
   final _logCtrl = StreamController<String>.broadcast();
+  final Map<String, void Function(String tag, int latencyMs)> _batchCallbacks = {};
 
   PlatformChannelCoreAdapter() {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
+        case 'onBatchTestResult':
+          if (call.arguments is Map) {
+            final map = Map<String, dynamic>.from(call.arguments as Map);
+            final batchId = (map['batchId'] ?? '').toString();
+            final tag = (map['tag'] ?? '').toString();
+            final ms = (map['ms'] as num?)?.toInt() ?? -1;
+            _batchCallbacks[batchId]?.call(tag, ms);
+          }
+          break;
         case 'onStateChanged':
           final raw = call.arguments?.toString() ?? 'disconnected';
           _state = CoreConnectionState.values.firstWhere(
@@ -570,12 +580,22 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
     String configJson,
     List<String> tags, {
     String testUrl = 'http://www.gstatic.com/generate_204',
-    int timeoutMs = 6000,
-    int concurrency = 6,
+    int timeoutMs = 3500,
+    int concurrency = 12,
     void Function(String tag, int latencyMs)? onResult,
   }) async {
     final results = <String, int>{};
     if (tags.isEmpty) return results;
+    final batchId = 'b_${DateTime.now().microsecondsSinceEpoch}';
+    final emitted = <String>{};
+    if (onResult != null) {
+      _batchCallbacks[batchId] = (tag, ms) {
+        results[tag] = ms;
+        if (emitted.add(tag)) {
+          onResult(tag, ms);
+        }
+      };
+    }
     try {
       final raw = await _channel.invokeMethod<String>('batchUrlTest', {
         'config': configJson,
@@ -583,6 +603,7 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
         'url': testUrl,
         'timeoutMs': timeoutMs,
         'concurrency': concurrency,
+        'batchId': batchId,
       });
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
@@ -591,17 +612,23 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
             final tag = k.toString();
             final ms = (v as num?)?.toInt() ?? -1;
             results[tag] = ms;
-            onResult?.call(tag, ms);
+            if (emitted.add(tag)) {
+              onResult?.call(tag, ms);
+            }
           });
         }
       }
     } catch (_) {
       // 兜底由下方补 -1
+    } finally {
+      _batchCallbacks.remove(batchId);
     }
     for (final t in tags) {
       if (!results.containsKey(t)) {
         results[t] = -1;
-        onResult?.call(t, -1);
+        if (emitted.add(t)) {
+          onResult?.call(t, -1);
+        }
       }
     }
     return results;

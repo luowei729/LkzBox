@@ -117,11 +117,65 @@ class SingBoxConfigGenerator {
 
     final proxyOutbound = buildOutbound(node);
 
+    // 常见国内主流与系统服务直连后缀（弥补离线无 GeoSite 数据库时仅靠 .cn 导致“规则模式近似走全局”的问题）
+    const cnDirectSuffixes = <String>[
+      '.cn',
+      'qq.com',
+      'weixin.com',
+      'wechat.com',
+      'tencent.com',
+      'baidu.com',
+      'bdstatic.com',
+      'taobao.com',
+      'tmall.com',
+      'alicdn.com',
+      'aliyun.com',
+      'alipay.com',
+      'jd.com',
+      'bilibili.com',
+      'hdslb.com',
+      'douyin.com',
+      'bytedance.com',
+      'toutiao.com',
+      '163.com',
+      '126.com',
+      'sina.com',
+      'weibo.com',
+      'zhihu.com',
+      'xiaomi.com',
+      'mi.com',
+      'huawei.com',
+      'hicloud.com',
+      'dbankcloud.com',
+      'harmonyos.com',
+      'vivo.com',
+      'oppo.com',
+      'meituan.com',
+      'ele.me',
+      'amap.com',
+      'ctrip.com',
+      'douban.com',
+      'csdn.net',
+      'gitee.com',
+    ];
+
     // 4) 路由规则（严格对应主页三段式切换 + 自定义直连/代理/拦截域名规则）
+    // 必须首条开启 sniff 并同时按 port=53 与 protocol=dns 劫持 DNS，
+    // 否则手机端（Android / HarmonyOS）走 TUN 发往 1.1.1.1:53 的 DNS 查询无法被劫持，导致网页打不开！
     final routeRules = <Map<String, dynamic>>[
+      {'action': 'sniff'},
+      {
+        'port': [53],
+        'action': 'hijack-dns',
+      },
       {'protocol': 'dns', 'action': 'hijack-dns'},
+      {
+        'ip_cidr': ['224.0.0.0/3', 'ff00::/8'],
+        'action': 'reject',
+      },
       {'ip_is_private': true, 'outbound': 'direct'},
     ];
+    final dnsRules = <Map<String, dynamic>>[];
     if (settings.routingMode == RoutingMode.rule) {
       if (settings.blockDomains.isNotEmpty) {
         routeRules.add({
@@ -134,6 +188,10 @@ class SingBoxConfigGenerator {
           'domain_suffix': settings.directDomains,
           'outbound': 'direct',
         });
+        dnsRules.add({
+          'domain_suffix': settings.directDomains,
+          'server': 'direct-dns',
+        });
       }
       if (settings.proxyDomains.isNotEmpty) {
         routeRules.add({
@@ -143,8 +201,12 @@ class SingBoxConfigGenerator {
       }
       if (settings.bypassChinaMainland) {
         routeRules.add({
-          'domain_suffix': ['.cn'],
+          'domain_suffix': cnDirectSuffixes,
           'outbound': 'direct',
+        });
+        dnsRules.add({
+          'domain_suffix': cnDirectSuffixes,
+          'server': 'direct-dns',
         });
       }
     }
@@ -174,6 +236,7 @@ class SingBoxConfigGenerator {
           _buildDnsServer('remote-dns', settings.remoteDns, detour: 'proxy'),
           _buildDnsServer('direct-dns', settings.directDns),
         ],
+        if (dnsRules.isNotEmpty) 'rules': dnsRules,
         'final': settings.routingMode == RoutingMode.direct
             ? 'direct-dns'
             : 'remote-dns',
