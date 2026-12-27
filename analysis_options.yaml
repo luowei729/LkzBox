@@ -1,0 +1,11 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # OpenHarmony (HarmonyOS 7) 适配分支目前仍基于 package:flutter/material.dart，
+    # 暂不切换至 Flutter 3.47+ 独有的 package:material_ui，以保证 6 端源码 100% 兼容。
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - web/**

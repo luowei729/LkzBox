@@ -1,0 +1,601 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../app/app_controller.dart';
+import '../../core/config/config_generator.dart';
+import '../../core/models/app_settings.dart';
+import '../../core/updater/update_service.dart';
+import '../../widgets/focusable_card.dart';
+import '../logs/log_screen.dart';
+import '../subscriptions/subscription_screen.dart';
+
+/// 设置页：1:1 复刻原 AeroBox 截图分组与独立圆角卡片风格：
+/// 订阅管理 / 路由 / 分应用代理(或桌面 TUN) / 外观 / DNS 设置 / 入站设置 / 连接设置 / 关于(含自动更新)
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key, required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final s = controller.settings;
+        final release = controller.availableRelease;
+
+        return SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                children: [
+                  const _SectionHeader('订阅管理'),
+                  _SettingNavCard(
+                    icon: Icons.refresh_rounded,
+                    title: '订阅管理',
+                    subtitle: '添加、更新和管理订阅（共 ${controller.nodes.length} 个节点）',
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              SubscriptionScreen(controller: controller),
+                        ),
+                      );
+                    },
+                  ),
+
+                  const _SectionHeader('路由'),
+                  _SettingNavCard(
+                    icon: Icons.alt_route_rounded,
+                    title: '路由',
+                    subtitle: '当前模式 · ${s.routingMode.fullLabel}',
+                    onTap: () => _showRoutingDialog(context, s),
+                  ),
+
+                  if (PlatformCapabilities.isMobileOrHarmony) ...[
+                    const _SectionHeader('分应用代理'),
+                    _SettingSwitchCard(
+                      icon: Icons.apps_rounded,
+                      title: '启用分应用代理',
+                      subtitle: s.perAppProxyEnabled
+                          ? '已选 ${s.perAppPackages.length} 个应用'
+                          : '未启用',
+                      value: s.perAppProxyEnabled,
+                      onChanged: (v) => controller
+                          .updateSettings(s.copyWith(perAppProxyEnabled: v)),
+                    ),
+                  ] else ...[
+                    const _SectionHeader('桌面代理模式'),
+                    _SettingSwitchCard(
+                      icon: Icons.lan_rounded,
+                      title: '启用 TUN 虚拟网卡模式',
+                      subtitle: s.tunModeEnabled ? '已启用（全系统接管）' : '仅代理入站端口',
+                      value: s.tunModeEnabled,
+                      onChanged: (v) => controller
+                          .updateSettings(s.copyWith(tunModeEnabled: v)),
+                    ),
+                  ],
+
+                  const _SectionHeader('外观'),
+                  _SettingSwitchCard(
+                    icon: Icons.palette_outlined,
+                    title: '动态配色',
+                    subtitle: '使用系统动态取色',
+                    value: s.dynamicColor,
+                    onChanged: (v) =>
+                        controller.updateSettings(s.copyWith(dynamicColor: v)),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingNavCard(
+                    icon: Icons.dark_mode_outlined,
+                    title: '主题',
+                    subtitle: s.themeMode.label,
+                    onTap: () => _showThemeDialog(context, s),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingNavCard(
+                    icon: Icons.translate_rounded,
+                    title: '语言',
+                    subtitle: s.localeCode == 'system' ? '跟随系统' : s.localeCode,
+                    onTap: () => _showLanguageDialog(context, s),
+                  ),
+
+                  const _SectionHeader('DNS 设置'),
+                  _SettingNavCard(
+                    icon: Icons.dns_outlined,
+                    title: 'DNS 服务器',
+                    subtitle: '远程 ${s.remoteDns}',
+                    onTap: () => _showDnsDialog(context, s),
+                  ),
+
+                  const _SectionHeader('入站设置'),
+                  _SettingSwitchCard(
+                    icon: Icons.login_rounded,
+                    title: 'SOCKS5 入站',
+                    subtitle: '端口 ${s.socksInboundPort}',
+                    value: s.socksInboundEnabled,
+                    onChanged: (v) => controller
+                        .updateSettings(s.copyWith(socksInboundEnabled: v)),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingSwitchCard(
+                    icon: Icons.http_rounded,
+                    title: 'HTTP 入站',
+                    subtitle: '端口 ${s.httpInboundPort}',
+                    value: s.httpInboundEnabled,
+                    onChanged: (v) => controller
+                        .updateSettings(s.copyWith(httpInboundEnabled: v)),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingSwitchCard(
+                    icon: Icons.wifi_tethering_rounded,
+                    title: '允许局域网连接',
+                    subtitle: s.allowLan ? '监听 0.0.0.0' : '仅监听 127.0.0.1',
+                    value: s.allowLan,
+                    onChanged: (v) =>
+                        controller.updateSettings(s.copyWith(allowLan: v)),
+                  ),
+
+                  const _SectionHeader('连接设置'),
+                  _SettingSwitchCard(
+                    icon: Icons.power_settings_new_rounded,
+                    title: '自动连接',
+                    subtitle: '开机后自动连接',
+                    value: s.autoConnectOnBoot,
+                    onChanged: (v) => controller
+                        .updateSettings(s.copyWith(autoConnectOnBoot: v)),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingSwitchCard(
+                    icon: Icons.public_rounded,
+                    title: 'IPv6 支持',
+                    subtitle: '启用 IPv6 网络支持',
+                    value: s.ipv6Enabled,
+                    onChanged: (v) =>
+                        controller.updateSettings(s.copyWith(ipv6Enabled: v)),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingSwitchCard(
+                    icon: Icons.sync_rounded,
+                    title: '断线自动重连',
+                    subtitle: 'VPN 意外断开时自动重新连接',
+                    value: s.autoReconnect,
+                    onChanged: (v) =>
+                        controller.updateSettings(s.copyWith(autoReconnect: v)),
+                  ),
+
+                  const _SectionHeader('关于'),
+                  _SettingNavCard(
+                    icon: Icons.description_outlined,
+                    title: '运行日志',
+                    subtitle: '查看 sing-box 运行日志',
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => LogScreen(controller: controller),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingNavCard(
+                    icon: Icons.backup_outlined,
+                    title: '备份与恢复',
+                    subtitle: '导出或合并恢复订阅、节点与设置',
+                    onTap: () => _showBackupDialog(context),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingNavCard(
+                    icon: Icons.info_outline_rounded,
+                    title: '版本与更新',
+                    subtitle: release != null
+                        ? '发现新版本 v${release.version}（当前 ${UpdateService.currentVersion}）'
+                        : '${UpdateService.currentVersion} (FlowTLS sing-box ${UpdateService.coreVersion})',
+                    trailingBadge: release != null ? 'NEW' : null,
+                    onTap: () => _handleCheckUpdate(context),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingNavCard(
+                    icon: Icons.article_outlined,
+                    title: '开源许可',
+                    subtitle: 'LkzBox 全平台客户端 · GNU GPL-3.0-or-later',
+                    onTap: () => _showLicenseDialog(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleCheckUpdate(BuildContext context) async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('正在向 luowei729/LkzBox 检测更新...')),
+    );
+    final info = await controller.checkForUpdate();
+    if (!context.mounted) return;
+    if (info == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前已是最新版本 LkzBox ${UpdateService.currentVersion}')),
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('发现新版本 LkzBox v${info.version}'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (info.assetName != null)
+                Text('匹配安装包：${info.assetName}',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Text(info.releaseNotes.isEmpty
+                  ? '指向 luowei729/LkzBox 仓库的正式发布包。'
+                  : info.releaseNotes),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final target = info.downloadUrl ?? info.htmlUrl;
+              await launchUrl(
+                Uri.parse(target),
+                mode: LaunchMode.externalApplication,
+              );
+            },
+            child: const Text('立即下载更新'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showRoutingDialog(BuildContext context, AppSettings s) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('选择路由模式'),
+        children: RoutingMode.values.map((m) {
+          final selected = m == s.routingMode;
+          return ListTile(
+            title: Text(m.fullLabel),
+            trailing: selected ? const Icon(Icons.check_rounded) : null,
+            onTap: () {
+              controller.updateSettings(s.copyWith(routingMode: m));
+              Navigator.pop(ctx);
+            },
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  void _showThemeDialog(BuildContext context, AppSettings s) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('选择主题'),
+        children: AppThemePreference.values.map((t) {
+          final selected = t == s.themeMode;
+          return ListTile(
+            title: Text(t.label),
+            trailing: selected ? const Icon(Icons.check_rounded) : null,
+            onTap: () {
+              controller.updateSettings(s.copyWith(themeMode: t));
+              Navigator.pop(ctx);
+            },
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  void _showLanguageDialog(BuildContext context, AppSettings s) {
+    const langs = [
+      ('system', '跟随系统'),
+      ('zh_CN', '简体中文'),
+      ('zh_TW', '繁體中文'),
+      ('en', 'English'),
+    ];
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('选择语言'),
+        children: langs.map((item) {
+          final selected = item.$1 == s.localeCode;
+          return ListTile(
+            title: Text(item.$2),
+            trailing: selected ? const Icon(Icons.check_rounded) : null,
+            onTap: () {
+              controller.updateSettings(s.copyWith(localeCode: item.$1));
+              Navigator.pop(ctx);
+            },
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  void _showDnsDialog(BuildContext context, AppSettings s) {
+    final remoteCtrl = TextEditingController(text: s.remoteDns);
+    final directCtrl = TextEditingController(text: s.directDns);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('DNS 服务器设置'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: remoteCtrl,
+              decoration: const InputDecoration(labelText: '代理 DNS (DoH/DoT)'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: directCtrl,
+              decoration: const InputDecoration(labelText: '直连 DNS'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              controller.updateSettings(s.copyWith(
+                remoteDns: remoteCtrl.text.trim(),
+                directDns: directCtrl.text.trim(),
+              ));
+              Navigator.pop(ctx);
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showBackupDialog(BuildContext context) {
+    final importCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('备份与合并恢复'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('点击「复制备份」导出全部订阅、节点与设置；粘贴备份 JSON 后点击「合并恢复」。'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: importCtrl,
+              maxLines: 5,
+              decoration: const InputDecoration(hintText: '在此粘贴备份 JSON...'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              final json = controller.exportBackupJson();
+              await Clipboard.setData(ClipboardData(text: json));
+              if (ctx.mounted) {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已复制备份 JSON 到剪贴板')),
+                );
+              }
+            },
+            child: const Text('复制备份'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await controller.importBackupJson(importCtrl.text);
+                if (ctx.mounted) {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('备份合并恢复成功')),
+                  );
+                }
+              } catch (e) {
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('恢复失败：$e')),
+                  );
+                }
+              }
+            },
+            child: const Text('合并恢复'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLicenseDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('关于与开源许可'),
+        content: const Text(
+          'LkzBox 全平台客户端\n'
+          '仓库：https://github.com/luowei729/LkzBox\n'
+          '核心：FlowTLS sing-box (${UpdateService.coreVersion})\n'
+          '协议：GNU GPL-3.0-or-later\n\n'
+          'UI 设计延续 AeroBox Material 3 风格，支持 Windows / macOS / Linux / Android / Android TV / HarmonyOS 7。',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+      ),
+    );
+  }
+}
+
+class _SettingNavCard extends StatelessWidget {
+  const _SettingNavCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailingBadge,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final String? trailingBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FocusableCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Icon(icon, color: scheme.onSurfaceVariant, size: 22),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          if (trailingBadge != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                trailingBadge!,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingSwitchCard extends StatelessWidget {
+  const _SettingSwitchCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FocusableCard(
+      onTap: () => onChanged(!value),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          Icon(icon, color: scheme.onSurfaceVariant, size: 22),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,316 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../models/app_settings.dart';
+import '../models/proxy_node.dart';
+
+/// 平台能力检测结果：用于判断当前设备是否支持 FlowTLS 的 tcptls (FakeTCP) 模式。
+class PlatformCapabilities {
+  /// 仅 Windows 与 Linux 桌面端支持 raw socket / WinDivert 的 tcptls 模式；
+  /// macOS / Android / Android TV / HarmonyOS 默认仅支持免特权的 h3 / udp。
+  static bool get supportsFlowTlsFakeTcp {
+    try {
+      return Platform.isWindows || Platform.isLinux;
+    } catch (_) {
+      // Web 预览环境无 Platform
+      return false;
+    }
+  }
+
+  static bool get isDesktop {
+    try {
+      return Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static bool get isMobileOrHarmony {
+    try {
+      return Platform.isAndroid || Platform.isIOS || Platform.operatingSystem == 'ohos';
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+/// sing-box 1.14.4 运行时配置生成器。
+/// 将用户选中的 ProxyNode 与 AppSettings 转为可直接喂给 FlowTLS sing-box 核心的 JSON。
+class SingBoxConfigGenerator {
+  /// 生成完整配置 JSON 字符串。
+  /// [clashApiPort] 与 [clashApiSecret] 用于桌面端实时拉取流量、内存、连接与日志。
+  static String generate({
+    required ProxyNode node,
+    required AppSettings settings,
+    int clashApiPort = 19090,
+    String clashApiSecret = 'lkzbox-local',
+    bool enableTunInbound = true,
+  }) {
+    final inbounds = <Map<String, dynamic>>[];
+
+    // 1) TUN 入站（移动端 VPN / 桌面端 TUN 模式）
+    if (enableTunInbound && settings.tunModeEnabled) {
+      inbounds.add({
+        'type': 'tun',
+        'tag': 'tun-in',
+        'interface_name': 'lkzbox0',
+        'address': settings.ipv6Enabled
+            ? ['172.19.0.1/30', 'fdfe:dcba:9876::1/126']
+            : ['172.19.0.1/30'],
+        'mtu': 1400,
+        'auto_route': true,
+        'strict_route': true,
+        'stack': 'gvisor',
+      });
+    }
+
+    final listenAddr = settings.allowLan ? '0.0.0.0' : '127.0.0.1';
+
+    // 2) 可选 SOCKS5 入站（默认 2080，与原 AeroBox 设置一致）
+    if (settings.socksInboundEnabled || !enableTunInbound) {
+      inbounds.add({
+        'type': 'socks',
+        'tag': 'socks-in',
+        'listen': listenAddr,
+        'listen_port': settings.socksInboundPort,
+      });
+    }
+
+    // 3) 可选 HTTP 入站（默认 2081，与原 AeroBox 设置一致）
+    if (settings.httpInboundEnabled) {
+      inbounds.add({
+        'type': 'http',
+        'tag': 'http-in',
+        'listen': listenAddr,
+        'listen_port': settings.httpInboundPort,
+      });
+    }
+
+    final proxyOutbound = buildOutbound(node);
+
+    // 4) 路由规则（严格对应主页三段式切换：规则 / 全局 / 直连）
+    final routeRules = <Map<String, dynamic>>[
+      {'protocol': 'dns', 'action': 'hijack-dns'},
+      {'ip_is_private': true, 'outbound': 'direct'},
+    ];
+    final String finalOutbound;
+    switch (settings.routingMode) {
+      case RoutingMode.global:
+        finalOutbound = 'proxy';
+        break;
+      case RoutingMode.direct:
+        finalOutbound = 'direct';
+        break;
+      case RoutingMode.rule:
+        // 规则分流默认走代理，私网与国内直连规则可由用户自定义/Geo 规则集叠加
+        finalOutbound = 'proxy';
+        break;
+    }
+
+    final config = <String, dynamic>{
+      'log': {
+        'level': 'info',
+        'timestamp': true,
+      },
+      'dns': {
+        'servers': [
+          {
+            'tag': 'remote-dns',
+            'address': settings.remoteDns,
+            'detour': 'proxy',
+          },
+          {
+            'tag': 'direct-dns',
+            'address': settings.directDns,
+            'detour': 'direct',
+          },
+        ],
+        'final': settings.routingMode == RoutingMode.direct
+            ? 'direct-dns'
+            : 'remote-dns',
+        'strategy': settings.ipv6Enabled ? 'prefer_ipv4' : 'ipv4_only',
+      },
+      'inbounds': inbounds,
+      'outbounds': [
+        proxyOutbound,
+        {'type': 'direct', 'tag': 'direct'},
+      ],
+      'route': {
+        'auto_detect_interface': true,
+        'rules': routeRules,
+        'final': finalOutbound,
+      },
+      'experimental': {
+        'clash_api': {
+          'external_controller': '127.0.0.1:$clashApiPort',
+          'secret': clashApiSecret,
+        },
+      },
+    };
+
+    return const JsonEncoder.withIndent('  ').convert(config);
+  }
+
+  /// 将单个 ProxyNode 转换为合法的 sing-box outbound 对象。
+  static Map<String, dynamic> buildOutbound(
+    ProxyNode node, {
+    String tag = 'proxy',
+  }) {
+    switch (node.protocol) {
+      case ProxyProtocol.flowtls:
+        return _buildFlowTlsOutbound(node, tag);
+      case ProxyProtocol.hysteria:
+        return _buildHysteriaV1Outbound(node, tag);
+      case ProxyProtocol.hysteria2:
+        return _buildHysteria2Outbound(node, tag);
+      case ProxyProtocol.anytls:
+        return _buildAnyTlsOutbound(node, tag);
+      case ProxyProtocol.shadowsocks:
+        return {
+          'type': 'shadowsocks',
+          'tag': tag,
+          'server': node.server,
+          'server_port': node.port,
+          'method': (node.extra['method'] ?? 'aes-256-gcm').toString(),
+          'password': node.password,
+        };
+      case ProxyProtocol.socks:
+        return {
+          'type': 'socks',
+          'tag': tag,
+          'server': node.server,
+          'server_port': node.port,
+          if (node.password.isNotEmpty) 'password': node.password,
+        };
+      case ProxyProtocol.http:
+        return {
+          'type': 'http',
+          'tag': tag,
+          'server': node.server,
+          'server_port': node.port,
+          if (node.password.isNotEmpty) 'password': node.password,
+        };
+      default:
+        // 其余协议（vless/vmess/trojan/tuic/naive）基于 extra 无损回填核心字段
+        final out = Map<String, dynamic>.from(node.extra);
+        out['type'] = node.protocol.singBoxType;
+        out['tag'] = tag;
+        out['server'] = node.server;
+        out['server_port'] = node.port;
+        if (node.uuid.isNotEmpty) out['uuid'] = node.uuid;
+        if (node.password.isNotEmpty) out['password'] = node.password;
+        if (node.sni.isNotEmpty || node.insecure || node.alpn.isNotEmpty) {
+          final tls = out['tls'] is Map
+              ? Map<String, dynamic>.from(out['tls'] as Map)
+              : <String, dynamic>{'enabled': true};
+          tls['enabled'] = true;
+          if (node.sni.isNotEmpty) tls['server_name'] = node.sni;
+          if (node.insecure) tls['insecure'] = true;
+          if (node.alpn.isNotEmpty) tls['alpn'] = node.alpn;
+          out['tls'] = tls;
+        }
+        return out;
+    }
+  }
+
+  /// 生成 FlowTLS 出站配置：严格不输出外层 tls 块（与 sing-box/option/flowtls.go 对齐）。
+  static Map<String, dynamic> _buildFlowTlsOutbound(
+    ProxyNode node,
+    String tag,
+  ) {
+    final map = <String, dynamic>{
+      'type': 'flowtls',
+      'tag': tag,
+      'server': node.server,
+      'server_port': node.port,
+      'password': node.password,
+      'transport': node.flowTlsTransport.value,
+      'handshake': node.flowTlsHandshake,
+      'udp_enabled': node.flowTlsUdpEnabled,
+    };
+    if (node.sni.isNotEmpty) {
+      map['sni'] = node.sni;
+    }
+    if (node.flowTlsIsnMark != null && node.flowTlsIsnMark! > 0) {
+      map['isn_mark'] = node.flowTlsIsnMark;
+    }
+    if (node.upMbps > 0) {
+      map['up_mbps'] = node.upMbps;
+    }
+    if (node.downMbps > 0) {
+      map['down_mbps'] = node.downMbps;
+    }
+    return map;
+  }
+
+  /// 生成 Hysteria v1 (hy1) 出站配置，严格对齐 sing-box option.HysteriaOutboundOptions。
+  static Map<String, dynamic> _buildHysteriaV1Outbound(
+    ProxyNode node,
+    String tag,
+  ) {
+    final map = <String, dynamic>{
+      'type': 'hysteria',
+      'tag': tag,
+      'server': node.server,
+      'server_port': node.port,
+      'up_mbps': node.upMbps > 0 ? node.upMbps : 50,
+      'down_mbps': node.downMbps > 0 ? node.downMbps : 200,
+      if (node.password.isNotEmpty) 'auth_str': node.password,
+      if (node.obfs.isNotEmpty) 'obfs': node.obfs,
+      if (node.recvWindowConn != null) 'recv_window_conn': node.recvWindowConn,
+      if (node.recvWindow != null) 'recv_window': node.recvWindow,
+      if (node.disableMtuDiscovery) 'disable_mtu_discovery': true,
+      'tls': {
+        'enabled': true,
+        if (node.sni.isNotEmpty) 'server_name': node.sni,
+        if (node.alpn.isNotEmpty) 'alpn': node.alpn,
+        'insecure': node.insecure,
+      },
+    };
+    return map;
+  }
+
+  static Map<String, dynamic> _buildHysteria2Outbound(
+    ProxyNode node,
+    String tag,
+  ) {
+    return {
+      'type': 'hysteria2',
+      'tag': tag,
+      'server': node.server,
+      'server_port': node.port,
+      'password': node.password,
+      if (node.upMbps > 0) 'up_mbps': node.upMbps,
+      if (node.downMbps > 0) 'down_mbps': node.downMbps,
+      if (node.obfs.isNotEmpty)
+        'obfs': {
+          'type': node.obfs,
+          'password': node.obfsPassword,
+        },
+      'tls': {
+        'enabled': true,
+        if (node.sni.isNotEmpty) 'server_name': node.sni,
+        'insecure': node.insecure,
+      },
+    };
+  }
+
+  static Map<String, dynamic> _buildAnyTlsOutbound(
+    ProxyNode node,
+    String tag,
+  ) {
+    return {
+      'type': 'anytls',
+      'tag': tag,
+      'server': node.server,
+      'server_port': node.port,
+      'password': node.password,
+      'tls': {
+        'enabled': true,
+        if (node.sni.isNotEmpty) 'server_name': node.sni,
+        'insecure': node.insecure,
+        if (node.alpn.isNotEmpty) 'alpn': node.alpn,
+      },
+    };
+  }
+}

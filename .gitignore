@@ -1,13 +1,46 @@
-*.iml
-.gradle
-/.kotlin/
-/local.properties
-/.idea/
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/app/libs/libbox.aar
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# HarmonyOS / OHOS
+ohos/.hvigor/
+ohos/oh_modules/
+ohos/build/
+*.hap
+
+# Desktop / Native
+windows/flutter/ephemeral/
+macos/Flutter/ephemeral/
+linux/flutter/ephemeral/
+dist/
+*.exe
+*.dmg
+*.AppImage
+*.deb
+
+# Go Core
+core-go/bin/
+*.so
+*.dylib
+*.dll
+*.h
+
+# IDE & OS
+.idea/
+.vscode/
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-app/build
-.codex
-.claude
+Thumbs.db
