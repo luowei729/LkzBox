@@ -426,7 +426,11 @@ class AppController extends ChangeNotifier {
         prev.allowLan != next.allowLan ||
         prev.ipv6Enabled != next.ipv6Enabled ||
         prev.bypassChinaMainland != next.bypassChinaMainland ||
-        prev.perAppProxyEnabled != next.perAppProxyEnabled;
+        prev.perAppProxyEnabled != next.perAppProxyEnabled ||
+        prev.perAppPackages.join(',') != next.perAppPackages.join(',') ||
+        prev.directDomains.join(',') != next.directDomains.join(',') ||
+        prev.proxyDomains.join(',') != next.proxyDomains.join(',') ||
+        prev.blockDomains.join(',') != next.blockDomains.join(',');
     if (isConnected && coreConfigChanged) {
       _appendLog('[LkzBox] 配置已变更，自动热重载核心...');
       await restartCore();

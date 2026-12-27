@@ -187,21 +187,21 @@ def main():
             with open(os.path.join(dst_dir, "ic_launcher.png"), "wb") as f:
                 f.write(png)
 
-    # 2. 4 色托盘飞机图标：与桌面图标统一的「纯白圆角底 (#FFFFFF) + 45° 斜向彩色飞机」，
-    #    在深色/浅色 Windows 任务栏上均饱满清晰、层次分明：
-    #    - tray_white  (均关闭): 原版蓝 (#157BDE)
-    #    - tray_green  (仅系统代理): 翠绿 (#16A34A)
-    #    - tray_yellow (仅虚拟网卡 TUN): 琥珀黄 (#EAB308)
-    #    - tray_red    (系统代理 + TUN 双开): 鲜红 (#DC2626)
-    tray_colors = {
-        "tray_white": (21, 123, 222),    # 均关闭：白底蓝飞机（与桌面图标统一）
-        "tray_green": (22, 163, 74),     # 仅系统代理：白底绿飞机
-        "tray_yellow": (234, 179, 8),    # 仅虚拟网卡 TUN：白底黄飞机
-        "tray_red": (220, 38, 38),       # 系统代理 + TUN 双开：白底红飞机
+    # 2. 4 色托盘飞机图标：高辨识度彩色圆角背景 + 45° 斜向飞机，在 16x16 任务栏一眼可辨：
+    #    - tray_white  (均关闭): 纯白底 (#FFFFFF) + 原版蓝飞机 (#157BDE)
+    #    - tray_green  (仅系统代理): 翠绿底 (#16A34A) + 纯白飞机 (#FFFFFF)
+    #    - tray_yellow (仅虚拟网卡 TUN): 琥珀黄底 (#EAB308) + 纯白飞机 (#FFFFFF)
+    #    - tray_red    (系统代理 + TUN 双开): 鲜红底 (#DC2626) + 纯白飞机 (#FFFFFF)
+    pure_white_fg = (255, 255, 255)
+    tray_styles = {
+        "tray_white": (aero_blue, (255, 255, 255, 255)),
+        "tray_green": (pure_white_fg, (22, 163, 74, 255)),
+        "tray_yellow": (pure_white_fg, (234, 179, 8, 255)),
+        "tray_red": (pure_white_fg, (220, 38, 38, 255)),
     }
-    for name, rgb in tray_colors.items():
+    for name, (fg_rgb, bg_rgba) in tray_styles.items():
         png64 = encode_png(
-            64, render_rgba(64, rgb, white_bg, scale=0.88, angle_deg=45.0)
+            64, render_rgba(64, fg_rgb, bg_rgba, scale=0.86, angle_deg=45.0)
         )
         with open(os.path.join(OUT_DIR, f"{name}.png"), "wb") as f:
             f.write(png64)
@@ -209,7 +209,7 @@ def main():
             (
                 s,
                 encode_png(
-                    s, render_rgba(s, rgb, white_bg, scale=0.88, angle_deg=45.0)
+                    s, render_rgba(s, fg_rgb, bg_rgba, scale=0.86, angle_deg=45.0)
                 ),
             )
             for s in (64, 48, 32, 24, 16)

@@ -18,6 +18,8 @@ class DesktopTrayService with TrayListener {
 
   final AppController controller;
   bool _initialized = false;
+  String? _lastIconPath;
+  String? _lastStateSignature;
 
   static bool get isSupported {
     try {
@@ -58,14 +60,24 @@ class DesktopTrayService with TrayListener {
 
   Future<void> _syncTray() async {
     if (!_initialized) return;
+    final iconPath = _resolveIconPath();
+    final nodeName = controller.selectedNode?.name ?? '未选择节点';
+    final status = controller.isConnected ? '已连接' : '未连接';
+    final s = controller.settings;
+    final signature =
+        '$iconPath|$status|$nodeName|${s.systemProxyEnabled}|${s.tunModeEnabled}|${s.routingMode.value}';
+    // 去重节流：仅在连接状态/开关/节点/路由变化时刷新托盘，避免日志与网速轮询引发高频重绘
+    if (signature == _lastStateSignature) return;
+    _lastStateSignature = signature;
+
     try {
-      await trayManager.setIcon(_resolveIconPath());
+      if (iconPath != _lastIconPath) {
+        _lastIconPath = iconPath;
+        await trayManager.setIcon(iconPath);
+      }
       if (!Platform.isLinux) {
-        final nodeName = controller.selectedNode?.name ?? '未选择节点';
-        final status = controller.isConnected ? '已连接' : '未连接';
         await trayManager.setToolTip('LkzBox · $status ($nodeName)');
       }
-      final s = controller.settings;
       final menu = Menu(
         items: [
           MenuItem(key: 'show_window', label: '显示 LkzBox 主窗口'),

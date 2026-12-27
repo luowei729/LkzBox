@@ -1,7 +1,7 @@
 name: lkzbox
 description: LkzBox - 适配 FlowTLS sing-box 核心的全平台通用代理客户端（Windows / macOS / Linux / Android / Android TV / HarmonyOS 7）
 publish_to: 'none'
-version: 2.2.18+28
+version: 2.2.19+29
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

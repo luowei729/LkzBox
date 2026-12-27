@@ -1,5 +1,17 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 17:44 (北京时间) — 2.2.19
+
+### 全仓代码审查收官：日志最新置顶跟随、4 色高辨识度背景托盘图标与性能优化
+
+- **运行日志最新置顶与自动跟随**（`lib/features/logs/log_screen.dart`）：最新日志固定在最顶部第 0 行，默认开启自动置顶跟随（可一键暂停回看历史），不再需要手动翻底；
+- **Windows 4 色背景托盘图标**（`scripts/gen_icons.py`）：改为高辨识度彩色圆角底（均关闭白底蓝飞机 / 系统代理绿底白飞机 / TUN 黄底白飞机 / 双开红底白飞机），在任务栏一眼清晰可辨；
+- **全仓代码与功能审查修复**：
+  - `DesktopTrayService` 增加状态签名去重节流，消除网速/日志刷新触发的托盘高频无意义重绘；
+  - `AppController.updateSettings` 补齐自定义分流域名（`directDomains`/`proxyDomains`/`blockDomains`）与分应用包列表（`perAppPackages`）变更检测，保存即自动热重载生效；
+  - CI 解耦 `build-macos` 异步补挂，Win/Android/Linux 永不再被 macOS 排队阻塞；
+  - 通过 `go test -race`、`flutter analyze`（0 issues）、`flutter test`（10/10）与敏感信息泄露扫描。
+
 ## 2026-12-27 17:04 (北京时间) — 2.2.16
 
 ### Windows 4 项细节彻底打磨：日志去 `[ERR]`、白底彩飞托盘图标、单实例防多开、安装后零 740 弹窗
