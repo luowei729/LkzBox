@@ -56,7 +56,18 @@ class LkzTheme {
     'sans-serif',
   ];
 
-  static ThemeData darkTheme() {
+  static ThemeData darkTheme({Color? dynamicSeed}) {
+    if (dynamicSeed != null) {
+      final dyn = ColorScheme.fromSeed(
+        seedColor: dynamicSeed,
+        brightness: Brightness.dark,
+        surface: darkSurface,
+      );
+      return _buildTheme(dyn.copyWith(
+        surfaceContainerLow: darkSurfaceContainerLow,
+        surfaceContainerHigh: darkSurfaceContainerHigh,
+      ));
+    }
     const scheme = ColorScheme(
       brightness: Brightness.dark,
       primary: darkPrimary,
@@ -78,7 +89,14 @@ class LkzTheme {
     return _buildTheme(scheme);
   }
 
-  static ThemeData lightTheme() {
+  static ThemeData lightTheme({Color? dynamicSeed}) {
+    if (dynamicSeed != null) {
+      final dyn = ColorScheme.fromSeed(
+        seedColor: dynamicSeed,
+        brightness: Brightness.light,
+      );
+      return _buildTheme(dyn);
+    }
     const scheme = ColorScheme(
       brightness: Brightness.light,
       primary: lightPrimary,

@@ -172,7 +172,9 @@ class HomeScreen extends StatelessWidget {
                                     child: _TrafficColumn(
                                       icon: Icons.arrow_upward_rounded,
                                       label: '上传',
-                                      value: _formatBytes(stats.uploadBytes),
+                                      value: stats.uploadSpeedBps > 0
+                                          ? '${_formatBytes(stats.uploadSpeedBps)}/s'
+                                          : _formatBytes(stats.uploadBytes),
                                     ),
                                   ),
                                   Container(
@@ -184,7 +186,9 @@ class HomeScreen extends StatelessWidget {
                                     child: _TrafficColumn(
                                       icon: Icons.arrow_downward_rounded,
                                       label: '下载',
-                                      value: _formatBytes(stats.downloadBytes),
+                                      value: stats.downloadSpeedBps > 0
+                                          ? '${_formatBytes(stats.downloadSpeedBps)}/s'
+                                          : _formatBytes(stats.downloadBytes),
                                     ),
                                   ),
                                 ],
@@ -440,6 +444,15 @@ class HomeScreen extends StatelessWidget {
                                     ),
                                   ),
                                 );
+                              },
+                            ),
+                            IconButton(
+                              tooltip: '删除节点',
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 20),
+                              onPressed: () async {
+                                await controller.deleteNode(n.id);
+                                if (ctx.mounted) Navigator.pop(ctx);
                               },
                             ),
                           ],

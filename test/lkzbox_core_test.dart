@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lkzbox/app/app_controller.dart';
 import 'package:lkzbox/core/adapter/core_adapter.dart';
 import 'package:lkzbox/core/config/config_generator.dart';
 import 'package:lkzbox/core/models/app_settings.dart';
 import 'package:lkzbox/core/models/proxy_node.dart';
+import 'package:lkzbox/core/parser/node_exporter.dart';
 import 'package:lkzbox/core/parser/subscription_parser.dart';
 import 'package:lkzbox/core/storage/app_store.dart';
 import 'package:lkzbox/core/updater/update_service.dart';
@@ -49,6 +51,9 @@ class _FakeCoreAdapter implements CoreAdapter {
 
   @override
   Future<List<InstalledAppInfo>> getInstalledApps() async => const [];
+
+  @override
+  Future<int?> getDynamicSeedColor() async => null;
 }
 
 void main() {
@@ -194,6 +199,55 @@ proxies:
     });
   });
 
+  group('AppDataSnapshot 与 NodeExporter 回归校验', () {
+    test('初始状态不包含示例节点', () {
+      final snap = AppDataSnapshot.initial();
+      expect(snap.nodes, isEmpty);
+      expect(snap.groups.length, 1);
+      expect(snap.groups.first.isLocal, isTrue);
+    });
+
+    test('FlowTLS 与 Hysteria v1 分享链接导出后再解析逐字段一致', () {
+      const ft = ProxyNode(
+        id: '1',
+        groupId: 'local',
+        name: 'FT-H3',
+        protocol: ProxyProtocol.flowtls,
+        server: '203.0.113.10',
+        port: 8443,
+        password: 'pw1',
+        sni: 'example.com',
+        flowTlsTransport: FlowTlsTransport.h3,
+      );
+      final ftUri = NodeExporter.toShareUri(ft);
+      final ftParsed = SubscriptionParser.parse(ftUri, groupId: 'local').first;
+      expect(ftParsed.protocol, ProxyProtocol.flowtls);
+      expect(ftParsed.flowTlsTransport, FlowTlsTransport.h3);
+      expect(ftParsed.sni, 'example.com');
+
+      const hy1 = ProxyNode(
+        id: '2',
+        groupId: 'local',
+        name: 'HY1-Node',
+        protocol: ProxyProtocol.hysteria,
+        server: '203.0.113.20',
+        port: 443,
+        password: 'auth1',
+        sni: 'example.com',
+        upMbps: 60,
+        downMbps: 220,
+        obfs: 'obfs1',
+      );
+      final hyUri = NodeExporter.toShareUri(hy1);
+      final hyParsed = SubscriptionParser.parse(hyUri, groupId: 'local').first;
+      expect(hyParsed.protocol, ProxyProtocol.hysteria);
+      expect(hyParsed.password, 'auth1');
+      expect(hyParsed.upMbps, 60);
+      expect(hyParsed.downMbps, 220);
+      expect(hyParsed.obfs, 'obfs1');
+    });
+  });
+
   group('LkzBox UI Widget 冒烟测试', () {
     testWidgets('主页与设置页渲染完整并可切换', (tester) async {
       final controller = AppController(
@@ -211,8 +265,8 @@ proxies:
       expect(find.text('网络检测'), findsOneWidget);
       expect(find.text('内存占用'), findsOneWidget);
 
-      // 切换到设置页并验证首屏与滚动到底部的配置项
-      await tester.tap(find.text('设置'));
+      // 切换到设置页并验证首屏与滚动到底部的配置项（使用图标定位以兼容中英文 locale）
+      await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
       expect(find.text('订阅管理'), findsWidgets);
       expect(find.text('外观'), findsOneWidget);

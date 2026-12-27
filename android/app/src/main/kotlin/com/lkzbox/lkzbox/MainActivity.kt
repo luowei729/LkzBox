@@ -84,6 +84,14 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.success(apps) }
                         }
                     }
+                    "getDynamicSeedColor" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val accent = resources.getColor(android.R.color.system_accent1_200, theme)
+                            result.success(accent)
+                        } else {
+                            result.success(null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

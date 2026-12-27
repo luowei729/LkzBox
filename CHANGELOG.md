@@ -1,5 +1,24 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 14:06 (北京时间) — 2.2.0
+
+### 功能实装去空壳 + 移除示例节点 + Android APK 持久化签名覆盖安装
+
+- **移除默认示例节点 & 强化节点管理**：
+  - `AppDataSnapshot.initial()` 不再预置示例节点，支持干净初始态与本地节点单删/批量多选删除；
+  - 新增 `NodeExporter` 支持将 FlowTLS / Hysteria v1 / Hysteria 2 / AnyTLS 节点反向导出为标准分享链接与 sing-box JSON；
+  - 分组节点页补齐实时搜索、按延迟/名称排序、批量多选删除、订阅流量进度条/到期日与订阅编辑。
+- **彻底消灭设置页空壳开关**：
+  - **断线自动重连**：核心异常退出时自动 3 秒后重连（最多 3 次并记日志）；
+  - **配置热重载**：已连接时修改路由/DNS/入站端口/局域网/IPv6/分应用开关自动平滑重载核心生效；
+  - **动态配色**：通过 Android 12+ `MainActivity.getDynamicSeedColor` 读取系统 Material You 主色生效，不支持平台自动隐藏该开关；
+  - **语言切换**：绑定 `MaterialApp.locale` 与多语言字典实时生效；
+  - **分应用代理**：`AndroidManifest.xml` 补齐 `QUERY_ALL_PACKAGES` 权限确保 Android 11+ 可完整读取已安装应用；
+  - **桌面端成熟功能**：新增真实开机自启（Windows 注册表 Run / Linux autostart / macOS LaunchAgent）、实时上下行网速显示、DNS 常用预设、一键复制终端代理环境变量与自动更新镜像前缀配置。
+- **Android APK 覆盖安装签名 & Linux CI 修复**：
+  - CI 接入 GitHub Secrets 持久化 Release Keystore 签名与递增 `--build-number`，确保后续版本 APK 100% 可直接覆盖安装老版本；
+  - Linux CI 消除 `tray_manager` 的 `-Werror,-Wdeprecated-declarations` 误报。
+
 ## 2026-12-27 13:57 (北京时间) — 2.1.2
 
 ### 新增鸿蒙未签名 `.hap` 自动构建流水线

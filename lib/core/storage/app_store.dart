@@ -27,22 +27,11 @@ class AppDataSnapshot {
       name: '本地节点',
       isLocal: true,
     );
-    // 预置两条文档段示例节点，首次打开即可直观预览 FlowTLS 与 Hysteria v1 形态
-    const demoFlowTls = ProxyNode(
-      id: 'demo_flowtls_h3',
-      groupId: 'local',
-      name: 'FlowTLS-示例节点',
-      protocol: ProxyProtocol.flowtls,
-      server: '203.0.113.10',
-      port: 8443,
-      password: 'change-me-password',
-      sni: 'example.com',
-      flowTlsTransport: FlowTlsTransport.h3,
-    );
+    // 初始保持干净空列表，不预置任何示例节点
     return const AppDataSnapshot(
       groups: [localGroup],
-      nodes: [demoFlowTls],
-      settings: AppSettings(selectedNodeId: 'demo_flowtls_h3'),
+      nodes: [],
+      settings: AppSettings(),
     );
   }
 

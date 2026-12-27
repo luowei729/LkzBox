@@ -35,6 +35,10 @@ class AppController extends ChangeNotifier {
   bool _checkingUpdate = false;
   ReleaseInfo? _availableRelease;
   String? _lastError;
+  Color? _dynamicSeedColor;
+  bool _userInitiatedStop = false;
+  int _reconnectAttempts = 0;
+  Timer? _reconnectTimer;
 
   final ListQueue<String> _logs = ListQueue<String>();
   static const int _maxLogs = 500;
@@ -54,6 +58,8 @@ class AppController extends ChangeNotifier {
   bool get checkingUpdate => _checkingUpdate;
   ReleaseInfo? get availableRelease => _availableRelease;
   String? get lastError => _lastError;
+  Color? get dynamicSeedColor => _dynamicSeedColor;
+  bool get supportsDynamicColor => _dynamicSeedColor != null;
   List<String> get logs => _logs.toList(growable: false);
 
   bool get isConnected => _connectionState == CoreConnectionState.connected;
@@ -87,11 +93,33 @@ class AppController extends ChangeNotifier {
     return _snapshot.nodes.first;
   }
 
-  /// 初始化加载本地快照、订阅核心流，并按配置静默检查更新。
+  /// 初始化加载本地快照、订阅核心流，读取 Android 12+ 动态取色并按配置自动连接/检查更新。
   Future<void> init() async {
     _snapshot = await _store.load();
+    final seedArgb = await _core.getDynamicSeedColor();
+    if (seedArgb != null) {
+      _dynamicSeedColor = Color(seedArgb);
+    }
     _stateSub = _core.stateStream.listen((state) {
+      final wasConnected = _connectionState == CoreConnectionState.connected;
       _connectionState = state;
+      if (state == CoreConnectionState.connected) {
+        _reconnectAttempts = 0;
+        _userInitiatedStop = false;
+      } else if (state == CoreConnectionState.disconnected &&
+          wasConnected &&
+          !_userInitiatedStop &&
+          _snapshot.settings.autoReconnect &&
+          _reconnectAttempts < 3) {
+        _reconnectAttempts += 1;
+        _appendLog('[LkzBox] 检测到连接意外断开，3 秒后尝试第 $_reconnectAttempts 次自动重连...');
+        _reconnectTimer?.cancel();
+        _reconnectTimer = Timer(const Duration(seconds: 3), () {
+          if (!isConnected && !_userInitiatedStop) {
+            unawaited(toggleConnection());
+          }
+        });
+      }
       notifyListeners();
     });
     _statsSub = _core.statsStream.listen((s) {
@@ -104,6 +132,9 @@ class AppController extends ChangeNotifier {
     );
     notifyListeners();
 
+    if (_snapshot.settings.autoConnectOnBoot && selectedNode != null) {
+      unawaited(toggleConnection());
+    }
     if (_snapshot.settings.autoCheckUpdate) {
       unawaited(checkForUpdate(silent: true));
     }
@@ -133,10 +164,13 @@ class AppController extends ChangeNotifier {
   Future<String?> toggleConnection() async {
     _lastError = null;
     if (isConnected || _connectionState == CoreConnectionState.connecting) {
+      _userInitiatedStop = true;
+      _reconnectTimer?.cancel();
       await SystemProxyService.disable();
       await _core.stop();
       return null;
     }
+    _userInitiatedStop = false;
 
     final node = selectedNode;
     if (node == null) {
@@ -249,6 +283,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> updateSettings(AppSettings next) async {
+    final prev = _snapshot.settings;
     await _persist(
       AppDataSnapshot(
         groups: _snapshot.groups,
@@ -256,6 +291,22 @@ class AppController extends ChangeNotifier {
         settings: next,
       ),
     );
+    // 已连接状态下，若修改了会影响 sing-box 运行配置的选项，立即热重载核心使其真实生效
+    final coreConfigChanged = prev.routingMode != next.routingMode ||
+        prev.remoteDns != next.remoteDns ||
+        prev.directDns != next.directDns ||
+        prev.socksInboundEnabled != next.socksInboundEnabled ||
+        prev.socksInboundPort != next.socksInboundPort ||
+        prev.httpInboundEnabled != next.httpInboundEnabled ||
+        prev.httpInboundPort != next.httpInboundPort ||
+        prev.allowLan != next.allowLan ||
+        prev.ipv6Enabled != next.ipv6Enabled ||
+        prev.bypassChinaMainland != next.bypassChinaMainland ||
+        prev.perAppProxyEnabled != next.perAppProxyEnabled;
+    if (isConnected && coreConfigChanged) {
+      _appendLog('[LkzBox] 配置已变更，自动热重载核心...');
+      await restartCore();
+    }
   }
 
   /// 保存新增或编辑后的节点。
@@ -278,10 +329,19 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteNode(String nodeId) async {
-    final remaining = _snapshot.nodes.where((n) => n.id != nodeId).toList();
-    final nextSelected = _snapshot.settings.selectedNodeId == nodeId
-        ? (remaining.isNotEmpty ? remaining.first.id : null)
-        : _snapshot.settings.selectedNodeId;
+    await deleteNodes({nodeId});
+  }
+
+  /// 批量删除多个节点（支持本地节点与任意分组节点一键清理）。
+  Future<void> deleteNodes(Set<String> nodeIds) async {
+    if (nodeIds.isEmpty) return;
+    final remaining =
+        _snapshot.nodes.where((n) => !nodeIds.contains(n.id)).toList();
+    final currentSelected = _snapshot.settings.selectedNodeId;
+    final nextSelected =
+        (currentSelected != null && nodeIds.contains(currentSelected))
+            ? (remaining.isNotEmpty ? remaining.first.id : null)
+            : currentSelected;
     await _persist(
       AppDataSnapshot(
         groups: _snapshot.groups,
@@ -303,9 +363,14 @@ class AppController extends ChangeNotifier {
           autoConnectOnBoot: _snapshot.settings.autoConnectOnBoot,
           ipv6Enabled: _snapshot.settings.ipv6Enabled,
           autoReconnect: _snapshot.settings.autoReconnect,
+          systemProxyEnabled: _snapshot.settings.systemProxyEnabled,
           tunModeEnabled: _snapshot.settings.tunModeEnabled,
           autoCheckUpdate: _snapshot.settings.autoCheckUpdate,
           updateMirrorPrefix: _snapshot.settings.updateMirrorPrefix,
+          bypassChinaMainland: _snapshot.settings.bypassChinaMainland,
+          directDomains: _snapshot.settings.directDomains,
+          proxyDomains: _snapshot.settings.proxyDomains,
+          blockDomains: _snapshot.settings.blockDomains,
           selectedNodeId: nextSelected,
         ),
       ),
@@ -542,6 +607,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _reconnectTimer?.cancel();
     _stateSub?.cancel();
     _statsSub?.cancel();
     _logSub?.cancel();

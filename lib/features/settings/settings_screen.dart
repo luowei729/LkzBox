@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/app_controller.dart';
 import '../../core/config/config_generator.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/system/autostart_service.dart';
 import '../../core/updater/update_service.dart';
 import '../../widgets/focusable_card.dart';
 import '../logs/log_screen.dart';
@@ -88,21 +89,22 @@ class SettingsScreen extends StatelessWidget {
                       title: '启用 TUN 虚拟网卡模式',
                       subtitle: s.tunModeEnabled ? '已启用（全系统接管）' : '仅代理入站端口',
                       value: s.tunModeEnabled,
-                      onChanged: (v) => controller
-                          .updateSettings(s.copyWith(tunModeEnabled: v)),
+                      onChanged: (v) => controller.setTunModeEnabled(v),
                     ),
                   ],
 
                   const _SectionHeader('外观'),
-                  _SettingSwitchCard(
-                    icon: Icons.palette_outlined,
-                    title: '动态配色',
-                    subtitle: '使用系统动态取色',
-                    value: s.dynamicColor,
-                    onChanged: (v) =>
-                        controller.updateSettings(s.copyWith(dynamicColor: v)),
-                  ),
-                  const SizedBox(height: 10),
+                  if (controller.supportsDynamicColor) ...[
+                    _SettingSwitchCard(
+                      icon: Icons.palette_outlined,
+                      title: '动态配色',
+                      subtitle: '使用系统动态取色 (Material You)',
+                      value: s.dynamicColor,
+                      onChanged: (v) => controller
+                          .updateSettings(s.copyWith(dynamicColor: v)),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   _SettingNavCard(
                     icon: Icons.dark_mode_outlined,
                     title: '主题',
@@ -166,15 +168,43 @@ class SettingsScreen extends StatelessWidget {
                     onChanged: (v) =>
                         controller.updateSettings(s.copyWith(allowLan: v)),
                   ),
+                  if (PlatformCapabilities.isDesktop) ...[
+                    const SizedBox(height: 10),
+                    _SettingNavCard(
+                      icon: Icons.terminal_rounded,
+                      title: '复制终端代理环境变量',
+                      subtitle:
+                          'http://127.0.0.1:${s.httpInboundPort} · socks5://127.0.0.1:${s.socksInboundPort}',
+                      onTap: () async {
+                        final cmd =
+                            'export https_proxy=http://127.0.0.1:${s.httpInboundPort} '
+                            'http_proxy=http://127.0.0.1:${s.httpInboundPort} '
+                            'all_proxy=socks5://127.0.0.1:${s.socksInboundPort}';
+                        await Clipboard.setData(ClipboardData(text: cmd));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('已复制终端代理命令')),
+                          );
+                        }
+                      },
+                    ),
+                  ],
 
                   const _SectionHeader('连接设置'),
                   _SettingSwitchCard(
                     icon: Icons.power_settings_new_rounded,
-                    title: '自动连接',
-                    subtitle: '开机后自动连接',
+                    title: PlatformCapabilities.isDesktop ? '开机自启动' : '自动连接',
+                    subtitle: PlatformCapabilities.isDesktop
+                        ? '登录桌面后自动启动 LkzBox'
+                        : '开机后自动连接',
                     value: s.autoConnectOnBoot,
-                    onChanged: (v) => controller
-                        .updateSettings(s.copyWith(autoConnectOnBoot: v)),
+                    onChanged: (v) async {
+                      await controller
+                          .updateSettings(s.copyWith(autoConnectOnBoot: v));
+                      if (PlatformCapabilities.isDesktop) {
+                        await AutoStartService.setEnabled(v);
+                      }
+                    },
                   ),
                   const SizedBox(height: 10),
                   _SettingSwitchCard(
@@ -214,6 +244,15 @@ class SettingsScreen extends StatelessWidget {
                     title: '备份与恢复',
                     subtitle: '导出或合并恢复订阅、节点与设置',
                     onTap: () => _showBackupDialog(context),
+                  ),
+                  const SizedBox(height: 10),
+                  _SettingNavCard(
+                    icon: Icons.cloud_sync_outlined,
+                    title: '更新加速镜像',
+                    subtitle: s.updateMirrorPrefix.isEmpty
+                        ? '直连 GitHub（可配置国内镜像前缀）'
+                        : s.updateMirrorPrefix,
+                    onTap: () => _showMirrorDialog(context, s),
                   ),
                   const SizedBox(height: 10),
                   _SettingNavCard(
@@ -375,6 +414,38 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _showMirrorDialog(BuildContext context, AppSettings s) {
+    final mirrorCtrl = TextEditingController(text: s.updateMirrorPrefix);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('更新加速镜像前缀'),
+        content: TextField(
+          controller: mirrorCtrl,
+          decoration: const InputDecoration(
+            labelText: '镜像前缀（留空直连 GitHub）',
+            hintText: '例如 https://ghfast.top',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              controller.updateSettings(
+                s.copyWith(updateMirrorPrefix: mirrorCtrl.text.trim()),
+              );
+              Navigator.pop(ctx);
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showDnsDialog(BuildContext context, AppSettings s) {
     final remoteCtrl = TextEditingController(text: s.remoteDns);
     final directCtrl = TextEditingController(text: s.directDns);
@@ -384,15 +455,48 @@ class SettingsScreen extends StatelessWidget {
         title: const Text('DNS 服务器设置'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
               controller: remoteCtrl,
               decoration: const InputDecoration(labelText: '代理 DNS (DoH/DoT)'),
             ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: [
+                ActionChip(
+                  label: const Text('Cloudflare'),
+                  onPressed: () =>
+                      remoteCtrl.text = 'https://1.1.1.1/dns-query',
+                ),
+                ActionChip(
+                  label: const Text('Google'),
+                  onPressed: () =>
+                      remoteCtrl.text = 'https://8.8.8.8/dns-query',
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: directCtrl,
               decoration: const InputDecoration(labelText: '直连 DNS'),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: [
+                ActionChip(
+                  label: const Text('AliDNS'),
+                  onPressed: () =>
+                      directCtrl.text = 'https://223.5.5.5/dns-query',
+                ),
+                ActionChip(
+                  label: const Text('DNSPod'),
+                  onPressed: () =>
+                      directCtrl.text = 'https://1.12.12.12/dns-query',
+                ),
+              ],
             ),
           ],
         ),

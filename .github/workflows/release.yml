@@ -122,6 +122,11 @@ jobs:
           fi
       - name: Build Android & Android TV APK
         working-directory: LkzBox
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           flutter create . --platforms=android --org com.lkzbox --project-name lkzbox
           # 统一替换 Android / TV 启动图标为 LkzBox 极简飞机图标
@@ -135,8 +140,32 @@ jobs:
               printf '\ndependencies {\n    implementation files("libs/libbox.aar")\n}\n' >> android/app/build.gradle
             fi
           fi
+          # 注入持久化 Release Keystore 签名配置，确保后续版本 APK 可直接覆盖安装老版本
+          if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -f android/app/build.gradle.kts ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/lkzbox-release.jks
+            python3 - << "PY"
+import os
+p = "android/app/build.gradle.kts"
+txt = open(p).read()
+signing_block = f'''
+    signingConfigs {{
+        create("release") {{
+            storeFile = file("lkzbox-release.jks")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASS")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASS")
+        }}
+    }}
+'''
+if 'create("release")' not in txt:
+    txt = txt.replace('buildTypes {', signing_block + '\n    buildTypes {', 1)
+    txt = txt.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+    open(p, "w").write(txt)
+PY
+          fi
           flutter pub get
-          flutter build apk --release --split-per-abi
+          BUILD_NUM=$((10 + GITHUB_RUN_NUMBER))
+          flutter build apk --release --split-per-abi --build-number="$BUILD_NUM"
           mkdir -p dist
           VER="${GITHUB_REF_NAME#v}"
           [[ "$VER" == "main" || -z "$VER" ]] && VER="$(cat VERSION)"
@@ -168,6 +197,11 @@ jobs:
         working-directory: LkzBox
         run: |
           flutter create . --platforms=linux --org com.lkzbox --project-name lkzbox
+          # 避免 tray_manager 使用旧版 app_indicator_new 在 Ubuntu 新版头文件中触发 -Werror
+          if [ -f linux/CMakeLists.txt ]; then
+            sed -i 's/-Werror//g' linux/CMakeLists.txt
+            printf '\nadd_compile_options(-Wno-deprecated-declarations)\n' >> linux/CMakeLists.txt
+          fi
           flutter pub get
           flutter build linux --release
           cp core-go/bin/lkzbox-core-linux-amd64 build/linux/x64/release/bundle/lkzbox-core

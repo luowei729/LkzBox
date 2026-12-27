@@ -51,17 +51,21 @@ class ActiveConnection {
   }
 }
 
-/// 实时流量与内存监控快照（对应主页流量卡片、内存占用卡片与连接详情页）。
+/// 实时流量、速率与内存监控快照（对应主页流量卡片、内存占用卡片与连接详情页）。
 class CoreRuntimeStats {
   const CoreRuntimeStats({
     this.uploadBytes = 0,
     this.downloadBytes = 0,
+    this.uploadSpeedBps = 0,
+    this.downloadSpeedBps = 0,
     this.memoryBytes = 0,
     this.connections = const [],
   });
 
   final int uploadBytes;
   final int downloadBytes;
+  final int uploadSpeedBps;
+  final int downloadSpeedBps;
   final int memoryBytes;
   final List<ActiveConnection> connections;
 }
@@ -107,6 +111,9 @@ abstract class CoreAdapter {
 
   /// 获取系统已安装应用列表（桌面端返回空列表）。
   Future<List<InstalledAppInfo>> getInstalledApps();
+
+  /// 读取 Android 12+ Material You 系统动态主色（ARGB int），不支持时返回 null。
+  Future<int?> getDynamicSeedColor();
 
   Future<void> dispose();
 }
@@ -203,6 +210,8 @@ class DesktopCoreAdapter implements CoreAdapter {
 
   void _startStatsPolling(int port, String secret) {
     _statsTimer?.cancel();
+    var lastUp = 0;
+    var lastDown = 0;
     _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
       try {
         final resp = await http.get(
@@ -217,9 +226,17 @@ class DesktopCoreAdapter implements CoreAdapter {
                     Map<String, dynamic>.from(e),
                   ))
               .toList();
+          final up = (data['uploadTotal'] as num?)?.toInt() ?? 0;
+          final down = (data['downloadTotal'] as num?)?.toInt() ?? 0;
+          final upSpeed = up >= lastUp ? (up - lastUp) ~/ 2 : 0;
+          final downSpeed = down >= lastDown ? (down - lastDown) ~/ 2 : 0;
+          lastUp = up;
+          lastDown = down;
           _statsCtrl.add(CoreRuntimeStats(
-            uploadBytes: (data['uploadTotal'] as num?)?.toInt() ?? 0,
-            downloadBytes: (data['downloadTotal'] as num?)?.toInt() ?? 0,
+            uploadBytes: up,
+            downloadBytes: down,
+            uploadSpeedBps: upSpeed,
+            downloadSpeedBps: downSpeed,
             memoryBytes: (data['memory'] as num?)?.toInt() ?? 0,
             connections: rawConns,
           ));
@@ -286,6 +303,9 @@ class DesktopCoreAdapter implements CoreAdapter {
 
   @override
   Future<List<InstalledAppInfo>> getInstalledApps() async => const [];
+
+  @override
+  Future<int?> getDynamicSeedColor() async => null;
 
   @override
   Future<void> dispose() async {
@@ -404,6 +424,15 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
       }).toList();
     } catch (_) {
       return const [];
+    }
+  }
+
+  @override
+  Future<int?> getDynamicSeedColor() async {
+    try {
+      return await _channel.invokeMethod<int>('getDynamicSeedColor');
+    } catch (_) {
+      return null;
     }
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app_controller.dart';
+import 'app/strings.dart';
 import 'app/theme.dart';
 import 'core/models/app_settings.dart';
 import 'core/system/desktop_tray_service.dart';
@@ -104,18 +105,35 @@ class _LkzBoxAppState extends State<LkzBoxApp> {
     }
   }
 
+  Locale? _resolveLocale(String code) {
+    switch (code) {
+      case 'zh_CN':
+        return const Locale('zh', 'CN');
+      case 'zh_TW':
+        return const Locale('zh', 'TW');
+      case 'en':
+        return const Locale('en');
+      default:
+        return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
         final mode = _resolveThemeMode(_controller.settings.themeMode);
+        final seed = _controller.settings.dynamicColor
+            ? _controller.dynamicSeedColor
+            : null;
         return MaterialApp(
           title: 'LkzBox',
           debugShowCheckedModeBanner: false,
-          theme: LkzTheme.lightTheme(),
-          darkTheme: LkzTheme.darkTheme(),
+          theme: LkzTheme.lightTheme(dynamicSeed: seed),
+          darkTheme: LkzTheme.darkTheme(dynamicSeed: seed),
           themeMode: mode,
+          locale: _resolveLocale(_controller.settings.localeCode),
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
@@ -190,16 +208,16 @@ class _MainShellState extends State<_MainShell> {
                               color: scheme.primary,
                             ),
                           ),
-                          destinations: const [
+                          destinations: [
                             NavigationRailDestination(
-                              icon: Icon(Icons.home_outlined),
-                              selectedIcon: Icon(Icons.home_rounded),
-                              label: Text('主页'),
+                              icon: const Icon(Icons.home_outlined),
+                              selectedIcon: const Icon(Icons.home_rounded),
+                              label: Text(LkzStrings.t(context, '主页', '主頁', 'Home')),
                             ),
                             NavigationRailDestination(
-                              icon: Icon(Icons.settings_outlined),
-                              selectedIcon: Icon(Icons.settings_rounded),
-                              label: Text('设置'),
+                              icon: const Icon(Icons.settings_outlined),
+                              selectedIcon: const Icon(Icons.settings_rounded),
+                              label: Text(LkzStrings.t(context, '设置', '設定', 'Settings')),
                             ),
                           ],
                         ),
@@ -230,16 +248,16 @@ class _MainShellState extends State<_MainShell> {
             bottomNavigationBar: NavigationBar(
               selectedIndex: _selectedIndex,
               onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-              destinations: const [
+              destinations: [
                 NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_rounded),
-                  label: '主页',
+                  icon: const Icon(Icons.home_outlined),
+                  selectedIcon: const Icon(Icons.home_rounded),
+                  label: LkzStrings.t(context, '主页', '主頁', 'Home'),
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings_rounded),
-                  label: '设置',
+                  icon: const Icon(Icons.settings_outlined),
+                  selectedIcon: const Icon(Icons.settings_rounded),
+                  label: LkzStrings.t(context, '设置', '設定', 'Settings'),
                 ),
               ],
             ),
