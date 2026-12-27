@@ -229,8 +229,7 @@ jobs:
           flutter build windows --release --dart-define="LKZBOX_VERSION=$ver"
           Copy-Item core-go/bin/lkzbox-core-windows-amd64.exe build/windows/x64/runner/Release/lkzbox-core.exe
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/LkzBox-$ver-windows-amd64.zip" -Force
-          # 使用 windows-latest 预装 Inno Setup 6 编译管理员权限安装包 (.exe)
+          # 仅输出正式管理员权限安装程序 (.exe)，不再输出免安装便携 zip
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
           if (-not $iscc) {
             $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
