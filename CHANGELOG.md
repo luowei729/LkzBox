@@ -1,5 +1,11 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 13:57 (北京时间) — 2.1.2
+
+### 新增鸿蒙未签名 `.hap` 自动构建流水线
+
+- `.github/workflows/release.yml` 新增 `build-ohos-hap` 作业（基于 `ghcr.io/dalongzhuazi/harmonyos-ci:api26r` 与 `openharmony-tpc/flutter_flutter` `oh-3.32.0-release`），自动注入 `liblkzbox.so` 与 `LkzBoxVpnExtension` 并产出 `LkzBox-<ver>-ohos-arm64-unsigned.hap` 随 Release 发布，供用户自行签名侧载。
+
 ## 2026-12-27 13:52 (北京时间) — 2.1.1
 
 ### 根治修复：sing-box 1.14 DNS 格式、Android TUN 代理接线、低压低调 UI 配色与 CI 卡顿
