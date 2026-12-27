@@ -76,8 +76,8 @@ class SingBoxConfigGenerator {
       });
     }
 
-    // 3) 可选 HTTP 入站（默认 2081，与原 AeroBox 设置一致）
-    if (settings.httpInboundEnabled) {
+    // 3) 可选 HTTP 入站（默认 2081；当桌面开启「系统代理」时强制启用以确保浏览器可用）
+    if (settings.httpInboundEnabled || settings.systemProxyEnabled) {
       inbounds.add({
         'type': 'http',
         'tag': 'http-in',

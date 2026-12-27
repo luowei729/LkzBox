@@ -85,9 +85,9 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
             ),
             _WindowBtn(
               icon: Icons.close_rounded,
-              tooltip: '关闭',
+              tooltip: '最小化到托盘',
               isClose: true,
-              onTap: () => windowManager.close(),
+              onTap: () => windowManager.hide(),
             ),
           ],
         ],

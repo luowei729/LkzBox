@@ -64,6 +64,7 @@ class AppSettings {
     this.autoConnectOnBoot = false,
     this.ipv6Enabled = false,
     this.autoReconnect = true,
+    this.systemProxyEnabled = false,
     this.tunModeEnabled = true,
     this.autoCheckUpdate = true,
     this.updateMirrorPrefix = '',
@@ -90,6 +91,7 @@ class AppSettings {
   final bool autoConnectOnBoot;
   final bool ipv6Enabled;
   final bool autoReconnect;
+  final bool systemProxyEnabled;
   final bool tunModeEnabled;
   final bool autoCheckUpdate;
   final String updateMirrorPrefix;
@@ -116,6 +118,7 @@ class AppSettings {
     bool? autoConnectOnBoot,
     bool? ipv6Enabled,
     bool? autoReconnect,
+    bool? systemProxyEnabled,
     bool? tunModeEnabled,
     bool? autoCheckUpdate,
     String? updateMirrorPrefix,
@@ -142,6 +145,7 @@ class AppSettings {
       autoConnectOnBoot: autoConnectOnBoot ?? this.autoConnectOnBoot,
       ipv6Enabled: ipv6Enabled ?? this.ipv6Enabled,
       autoReconnect: autoReconnect ?? this.autoReconnect,
+      systemProxyEnabled: systemProxyEnabled ?? this.systemProxyEnabled,
       tunModeEnabled: tunModeEnabled ?? this.tunModeEnabled,
       autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
       updateMirrorPrefix: updateMirrorPrefix ?? this.updateMirrorPrefix,
@@ -170,6 +174,7 @@ class AppSettings {
         'autoConnectOnBoot': autoConnectOnBoot,
         'ipv6Enabled': ipv6Enabled,
         'autoReconnect': autoReconnect,
+        'systemProxyEnabled': systemProxyEnabled,
         'tunModeEnabled': tunModeEnabled,
         'autoCheckUpdate': autoCheckUpdate,
         'updateMirrorPrefix': updateMirrorPrefix,
@@ -200,6 +205,7 @@ class AppSettings {
       autoConnectOnBoot: map['autoConnectOnBoot'] == true,
       ipv6Enabled: map['ipv6Enabled'] == true,
       autoReconnect: map['autoReconnect'] != false,
+      systemProxyEnabled: map['systemProxyEnabled'] == true,
       tunModeEnabled: map['tunModeEnabled'] != false,
       autoCheckUpdate: map['autoCheckUpdate'] != false,
       updateMirrorPrefix: (map['updateMirrorPrefix'] ?? '').toString(),

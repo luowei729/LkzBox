@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app/app_controller.dart';
 import 'app/theme.dart';
 import 'core/models/app_settings.dart';
+import 'core/system/desktop_tray_service.dart';
 import 'features/home/home_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'widgets/desktop_title_bar.dart';
@@ -40,6 +41,7 @@ Future<void> main() async {
       title: 'LkzBox',
     );
     await windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.setPreventClose(true);
       await windowManager.show();
       await windowManager.focus();
     });
@@ -69,6 +71,7 @@ class LkzBoxApp extends StatefulWidget {
 class _LkzBoxAppState extends State<LkzBoxApp> {
   late final AppController _controller;
   late final bool _ownsController;
+  DesktopTrayService? _trayService;
 
   @override
   void initState() {
@@ -76,10 +79,14 @@ class _LkzBoxAppState extends State<LkzBoxApp> {
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? AppController();
     _controller.init();
+    if (_ownsController && DesktopTrayService.isSupported) {
+      _trayService = DesktopTrayService(_controller)..init();
+    }
   }
 
   @override
   void dispose() {
+    _trayService?.dispose();
     if (_ownsController) {
       _controller.dispose();
     }

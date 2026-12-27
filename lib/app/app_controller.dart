@@ -13,6 +13,7 @@ import '../core/models/proxy_node.dart';
 import '../core/models/subscription.dart';
 import '../core/parser/subscription_parser.dart';
 import '../core/storage/app_store.dart';
+import '../core/system/system_proxy_service.dart';
 import '../core/updater/update_service.dart';
 
 /// 全局应用状态控制器：集中管理节点、订阅、设置、连接状态、实时流量/内存、公网 IP 与自动更新。
@@ -59,6 +60,21 @@ class AppController extends ChangeNotifier {
   bool get isBusy =>
       _connectionState == CoreConnectionState.connecting ||
       _connectionState == CoreConnectionState.disconnecting;
+
+  /// 主页与任务栏飞机图标统一 4 色状态：
+  /// - 仅系统代理开启：绿色 (#4ADE80)
+  /// - 仅虚拟网卡 TUN 开启：黄色 (#FACC15)
+  /// - 两者同时开启：红色 (#F87171)
+  /// - 未连接或均关闭：null（使用默认白色）
+  Color? get airplaneStatusColor {
+    if (!isConnected) return null;
+    final sys = _snapshot.settings.systemProxyEnabled;
+    final tun = _snapshot.settings.tunModeEnabled;
+    if (sys && tun) return const Color(0xFFF87171);
+    if (sys) return const Color(0xFF4ADE80);
+    if (tun) return const Color(0xFFFACC15);
+    return null;
+  }
 
   ProxyNode? get selectedNode {
     if (_snapshot.nodes.isEmpty) return null;
@@ -117,6 +133,7 @@ class AppController extends ChangeNotifier {
   Future<String?> toggleConnection() async {
     _lastError = null;
     if (isConnected || _connectionState == CoreConnectionState.connecting) {
+      await SystemProxyService.disable();
       await _core.stop();
       return null;
     }
@@ -144,12 +161,82 @@ class AppController extends ChangeNotifier {
         perAppEnabled: _snapshot.settings.perAppProxyEnabled,
         perAppPackages: _snapshot.settings.perAppPackages,
       );
+      if (PlatformCapabilities.isDesktop && _snapshot.settings.systemProxyEnabled) {
+        await SystemProxyService.enable(
+          httpPort: _snapshot.settings.httpInboundPort,
+          socksPort: _snapshot.settings.socksInboundPort,
+        );
+      }
       return null;
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
       return '连接失败：$e';
     }
+  }
+
+  /// 桌面端一键开关「系统代理」：开启时自动确保核心运行并配置系统代理；关闭时立即清除系统代理。
+  Future<String?> setSystemProxyEnabled(bool enabled) async {
+    await updateSettings(
+      _snapshot.settings.copyWith(
+        systemProxyEnabled: enabled,
+        httpInboundEnabled: enabled ? true : _snapshot.settings.httpInboundEnabled,
+      ),
+    );
+    if (!PlatformCapabilities.isDesktop) return null;
+
+    if (enabled) {
+      if (!isConnected) {
+        return toggleConnection();
+      }
+      await SystemProxyService.enable(
+        httpPort: _snapshot.settings.httpInboundPort,
+        socksPort: _snapshot.settings.socksInboundPort,
+      );
+    } else {
+      await SystemProxyService.disable();
+      // 若虚拟网卡也关闭，则一并停止核心
+      if (!_snapshot.settings.tunModeEnabled && isConnected) {
+        await _core.stop();
+      }
+    }
+    return null;
+  }
+
+  /// 桌面端一键开关「虚拟网卡 (TUN)」：实时重载核心以应用或关闭 TUN 入站。
+  Future<String?> setTunModeEnabled(bool enabled) async {
+    await updateSettings(_snapshot.settings.copyWith(tunModeEnabled: enabled));
+    if (!PlatformCapabilities.isDesktop) return null;
+
+    if (enabled) {
+      if (isConnected) {
+        await restartCore();
+      } else {
+        return toggleConnection();
+      }
+    } else {
+      if (isConnected) {
+        if (_snapshot.settings.systemProxyEnabled) {
+          await restartCore();
+        } else {
+          await _core.stop();
+        }
+      }
+    }
+    return null;
+  }
+
+  /// 重启核心（供托盘右键「重启核心」及配置热重载调用）。
+  Future<String?> restartCore() async {
+    _appendLog('[LkzBox] 正在重启核心...');
+    await _core.stop();
+    return toggleConnection();
+  }
+
+  /// 退出应用前彻底清理系统代理并停止核心，避免残留代理导致系统断网。
+  Future<void> shutdownForExit() async {
+    await SystemProxyService.disable();
+    await _core.stop();
   }
 
   Future<void> selectNode(String nodeId) async {

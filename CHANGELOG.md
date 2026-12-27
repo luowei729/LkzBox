@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 13:30 (北京时间) — 2.1.0
+
+### 桌面端体验全面升级：系统代理 + 虚拟网卡双开关、4 色飞机状态与系统托盘
+
+- **统一极简飞机图标资产**：通过 `scripts/gen_icons.py` 生成全平台主图标（`app_icon.ico` / `app_icon.png`）与 4 色托盘图标（`tray_white` / `tray_green` / `tray_yellow` / `tray_red`），CI 自动替换 Windows / macOS / Android 启动图标。
+- **桌面端真实系统代理（`SystemProxyService`）**：支持 Windows（注册表 + WinINet 立即生效）、macOS（`networksetup`）、Linux（`gsettings`），退出应用自动清理防断网。
+- **桌面主页双开关卡片 + 4 色飞机联动**：
+  - 主页新增「系统代理」与「虚拟网卡 (TUN)」双开关卡片；
+  - 主页中央飞机与右下角托盘飞机同步 4 色：均关闭白色、仅系统代理**绿色**、仅 TUN **黄色**、两者同开**红色**。
+- **任务栏系统托盘（`DesktopTrayService` / `tray_manager`）**：点击关闭按钮最小化到托盘后台运行；右键菜单支持显示窗口、开关系统代理/TUN、切换路由模式、**重启核心**、安全退出。
+
 ## 2026-12-27 13:26 (北京时间) — 2.0.1
 
 ### 全面修复：macOS CI、Android 底部沉浸、Hy1/Hy2 真实测速、Windows 暗夜沉浸标题栏与设置页完善

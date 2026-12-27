@@ -124,6 +124,10 @@ jobs:
         working-directory: LkzBox
         run: |
           flutter create . --platforms=android --org com.lkzbox --project-name lkzbox
+          # 统一替换 Android / TV 启动图标为 LkzBox 极简飞机图标
+          for d in android/app/src/main/res/mipmap-*; do
+            [ -d "$d" ] && cp assets/icons/app_icon.png "$d/ic_launcher.png"
+          done
           if [ -f android/app/libs/libbox.aar ]; then
             if [ -f android/app/build.gradle.kts ] && ! grep -q "libbox.aar" android/app/build.gradle.kts; then
               printf '\ndependencies {\n    implementation(files("libs/libbox.aar"))\n}\n' >> android/app/build.gradle.kts
@@ -196,6 +200,8 @@ jobs:
         working-directory: LkzBox
         run: |
           flutter create . --platforms=windows --org com.lkzbox --project-name lkzbox
+          # 统一替换 Windows 应用图标为 LkzBox 极简飞机图标
+          Copy-Item assets/icons/app_icon.ico windows/runner/resources/app_icon.ico -Force
           flutter pub get
           flutter build windows --release
           Copy-Item core-go/bin/lkzbox-core-windows-amd64.exe build/windows/x64/runner/Release/lkzbox-core.exe
@@ -225,6 +231,11 @@ jobs:
         working-directory: LkzBox
         run: |
           flutter create . --platforms=macos --org com.lkzbox --project-name lkzbox
+          # 统一替换 macOS AppIcon 为 LkzBox 极简飞机图标
+          ICONSET="macos/Runner/Assets.xcassets/AppIcon.appiconset"
+          for sz in 16 32 64 128 256 512 1024; do
+            sips -z $sz $sz assets/icons/app_icon.png --out "$ICONSET/app_icon_${sz}.png" >/dev/null 2>&1 || true
+          done
           flutter pub get
           flutter build macos --release
           APP_BUNDLE=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)

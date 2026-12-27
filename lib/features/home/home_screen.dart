@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/adapter/core_adapter.dart';
+import '../../core/config/config_generator.dart';
 import '../../core/models/app_settings.dart';
 import '../../widgets/focusable_card.dart';
 import '../connections/connections_screen.dart';
@@ -28,23 +29,72 @@ class HomeScreen extends StatelessWidget {
         final stats = controller.stats;
 
         return SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Padding(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                child: Column(
-                  children: [
-                    // ── 顶部大圆连接按钮区域 ──
-                    Expanded(
-                      child: Center(
-                        child: Column(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 680,
+                      minHeight: (constraints.maxHeight - 28).clamp(0, double.infinity),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        // ── 顶部大圆连接按钮区域 ──
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _ConnectCircleButton(
+                                state: state,
+                                accentColor: controller.airplaneStatusColor,
+                                onPressed: () async {
+                                  final err = await controller.toggleConnection();
+                                  if (err != null && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(err)),
+                                    );
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                _stateLabel(state),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: controller.airplaneStatusColor ??
+                                          (state == CoreConnectionState.connected
+                                              ? scheme.primary
+                                              : scheme.onSurface),
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _ConnectCircleButton(
-                              state: state,
-                              onPressed: () async {
-                                final err = await controller.toggleConnection();
+
+                    // ── 桌面端专属：系统代理 & 虚拟网卡(TUN) 双开关卡片（1:1 复刻参考图） ──
+                    if (PlatformCapabilities.isDesktop) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _DesktopModeToggleCard(
+                              icon: Icons.shuffle_rounded,
+                              title: '系统代理',
+                              subtitle: '端口 ${controller.settings.httpInboundPort}',
+                              enabled: controller.settings.systemProxyEnabled,
+                              activeColor: const Color(0xFF4ADE80),
+                              onChanged: (v) async {
+                                final err =
+                                    await controller.setSystemProxyEnabled(v);
                                 if (err != null && context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(content: Text(err)),
@@ -52,23 +102,30 @@ class HomeScreen extends StatelessWidget {
                                 }
                               },
                             ),
-                            const SizedBox(height: 18),
-                            Text(
-                              _stateLabel(state),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: state == CoreConnectionState.connected
-                                        ? scheme.primary
-                                        : scheme.onSurface,
-                                  ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _DesktopModeToggleCard(
+                              icon: Icons.show_chart_rounded,
+                              title: '虚拟网卡',
+                              subtitle: 'TUN 接管',
+                              enabled: controller.settings.tunModeEnabled,
+                              activeColor: const Color(0xFFFACC15),
+                              onChanged: (v) async {
+                                final err =
+                                    await controller.setTunModeEnabled(v);
+                                if (err != null && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(err)),
+                                  );
+                                }
+                              },
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                    ],
 
                     // ── 行 1：当前节点卡 + 上传/下载流量卡 ──
                     Row(
@@ -239,10 +296,14 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
           ),
-        );
+        ),
+      );
+    },
+  ),
+);
       },
     );
   }
@@ -429,10 +490,12 @@ class _ConnectCircleButton extends StatefulWidget {
   const _ConnectCircleButton({
     required this.state,
     required this.onPressed,
+    this.accentColor,
   });
 
   final CoreConnectionState state;
   final VoidCallback onPressed;
+  final Color? accentColor;
 
   @override
   State<_ConnectCircleButton> createState() => _ConnectCircleButtonState();
@@ -448,8 +511,9 @@ class _ConnectCircleButtonState extends State<_ConnectCircleButton> {
     final busy = widget.state == CoreConnectionState.connecting ||
         widget.state == CoreConnectionState.disconnecting;
 
+    final activeColor = widget.accentColor ?? scheme.primary;
     final ringColor = connected
-        ? scheme.primary
+        ? activeColor
         : (_focused
             ? scheme.primary.withValues(alpha: 0.8)
             : scheme.outline.withValues(alpha: 0.35));
@@ -461,7 +525,7 @@ class _ConnectCircleButtonState extends State<_ConnectCircleButton> {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: connected
-            ? scheme.primary.withValues(alpha: 0.14)
+            ? activeColor.withValues(alpha: 0.14)
             : scheme.surfaceContainerLow.withValues(alpha: 0.55),
         border: Border.all(
           color: ringColor,
@@ -483,14 +547,99 @@ class _ConnectCircleButtonState extends State<_ConnectCircleButton> {
                     height: 44,
                     child: CircularProgressIndicator(
                       strokeWidth: 3,
-                      color: scheme.primary,
+                      color: activeColor,
                     ),
                   )
                 : Icon(
                     Icons.flight_rounded,
                     size: 56,
-                    color: connected ? scheme.primary : scheme.onSurface,
+                    color: connected ? activeColor : scheme.onSurface,
                   ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 桌面端首页「系统代理」/「虚拟网卡」双开关卡片（对齐参考图圆角细边框 + 右下 Switch 布局）。
+class _DesktopModeToggleCard extends StatelessWidget {
+  const _DesktopModeToggleCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.enabled,
+    required this.activeColor,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool enabled;
+  final Color activeColor;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: enabled
+          ? activeColor.withValues(alpha: 0.10)
+          : scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: enabled
+              ? activeColor.withValues(alpha: 0.55)
+              : scheme.outline.withValues(alpha: 0.20),
+          width: 1.2,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => onChanged(!enabled),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: enabled ? activeColor : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const Spacer(),
+                  Switch(
+                    value: enabled,
+                    onChanged: onChanged,
+                    activeThumbColor: Colors.black87,
+                    activeTrackColor: activeColor,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
