@@ -6,12 +6,15 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
+import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -145,6 +148,7 @@ class LkzBoxVpnService : VpnService() {
                             val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
                             if (fd >= 0) protect(fd) else false
                         }
+                        "defaultInterfaceInfo" -> queryDefaultPhysicalInterfaceInfo()
                         // 关键：gomobile Seq.incRef 会对 Java 接口代理调用 hashCode/equals/toString，
                         // 若返回 null 会触发基本类型拆箱 NullPointerException 导致 VPN 核心启动瞬间崩溃！
                         "hashCode" -> System.identityHashCode(proxy)
@@ -192,6 +196,32 @@ class LkzBoxVpnService : VpnService() {
                 stopForeground(true)
             }
         }
+    }
+
+    /**
+     * 通过 Android ConnectivityManager 查询当前可用的非 VPN 物理网卡（Wi-Fi / 蜂窝 / 以太网），
+     * 返回格式 "name|index|mtu|isWifi" 给 Go 层，确保 sing-box 1.14 永不报 no available network interface。
+     */
+    @Suppress("DEPRECATION")
+    private fun queryDefaultPhysicalInterfaceInfo(): String {
+        return runCatching {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return@runCatching "wlan0|1|1500|1"
+            for (net in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                val lp = cm.getLinkProperties(net) ?: continue
+                val ifName = lp.interfaceName ?: continue
+                val netIf = runCatching { NetworkInterface.getByName(ifName) }.getOrNull()
+                val idx = netIf?.index ?: 1
+                val mtu = runCatching { netIf?.mtu ?: 1500 }.getOrDefault(1500)
+                val isWifi = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                ) "1" else "0"
+                return@runCatching "$ifName|$idx|$mtu|$isWifi"
+            }
+            "wlan0|1|1500|1"
+        }.getOrDefault("wlan0|1|1500|1")
     }
 
     override fun onDestroy() {

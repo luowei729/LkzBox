@@ -16,3 +16,4 @@
 - [ ] HarmonyOS 7 OpenHarmony Flutter 引擎 + `hvigorw` 真机 `.hap` 打包联调
 - [x] `v2.2.3` / `v2.2.4` Android 真机内核完整打包（`libgojni.so` 48MB + DEX 签名字节级校验通过 + Android 11+ SELinux netlink 绕过 + 前台通知 + 错误回传）
 - [x] `v2.2.5` 修复 Android `Proxy.newProxyInstance` NPE 崩溃 + 原生日志实时回传 + Bettbox 单核批量测速引擎 + Windows 开关互斥回滚与 TUN/FlowTLS tcptls 路由排除
+- [x] `v2.2.6` Android 14 模拟器实测根治 `no available network interface`（接入 `ConnectivityManager` 物理网卡信息）+ Android 主页实时流量与内存统计

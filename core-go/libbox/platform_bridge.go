@@ -2,9 +2,13 @@ package libbox
 
 import (
 	"context"
+	"net"
 	"net/netip"
+	"strconv"
+	"strings"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
@@ -14,10 +18,13 @@ import (
 
 // AndroidPlatformBridge 是面向 gomobile (Android / Android TV) 的精简回调接口：
 // 1. OpenTunFD: 由 Kotlin VpnService.Builder.establish() 创建 TUN 后返回其 fd；
-// 2. ProtectFD: 回调 VpnService.protect(fd)，确保所有出站 socket（含 FlowTLS h3/udp、Hy1、Hy2）绕过 TUN 防回环。
+// 2. ProtectFD: 回调 VpnService.protect(fd)，确保所有出站 socket（含 FlowTLS h3/udp、Hy1、Hy2）绕过 TUN 防回环；
+// 3. DefaultInterfaceInfo: 由 Kotlin ConnectivityManager 返回当前物理网卡 "name|index|mtu|isWifi"，
+//    避免 sing-box 1.14 因接口列表为空而报 "no available network interface"。
 type AndroidPlatformBridge interface {
 	OpenTunFD() int32
 	ProtectFD(fd int32) bool
+	DefaultInterfaceInfo() string
 }
 
 type androidPlatformWrapper struct {
@@ -60,18 +67,64 @@ func (w *androidPlatformWrapper) ProcessPlatformOptions(options option.TunPlatfo
 	return nil
 }
 
+// resolveAndroidInterface 解析 Kotlin ConnectivityManager 返回的物理网卡信息（"name|index|mtu|isWifi"），
+// 若未能读取则回退为有效默认接口描述，保证 sing-box 1.14 永不因空接口表报 "no available network interface"。
+func resolveAndroidInterface(bridge AndroidPlatformBridge) adapter.NetworkInterface {
+	name := "wlan0"
+	idx := 1
+	mtu := 1500
+	ifType := C.InterfaceTypeWIFI
+
+	if bridge != nil {
+		raw := strings.TrimSpace(bridge.DefaultInterfaceInfo())
+		parts := strings.Split(raw, "|")
+		if len(parts) >= 1 && parts[0] != "" {
+			name = parts[0]
+		}
+		if len(parts) >= 2 {
+			if parsedIdx, err := strconv.Atoi(parts[1]); err == nil && parsedIdx > 0 {
+				idx = parsedIdx
+			}
+		}
+		if len(parts) >= 3 {
+			if parsedMtu, err := strconv.Atoi(parts[2]); err == nil && parsedMtu > 0 {
+				mtu = parsedMtu
+			}
+		}
+		if len(parts) >= 4 && parts[3] == "0" {
+			ifType = C.InterfaceTypeCellular
+		}
+	}
+
+	return adapter.NetworkInterface{
+		Interface: control.Interface{
+			Index: idx,
+			MTU:   mtu,
+			Name:  name,
+			Flags: net.FlagUp | net.FlagRunning | net.FlagMulticast,
+		},
+		Type: ifType,
+	}
+}
+
 // androidNoopInterfaceMonitor 在 Android 11+ SELinux 沙箱中接管 DefaultInterfaceMonitor：
-// 避免 sing-box 回退到原生 Linux netlink (RTM_GETLINK/RTM_GETROUTE) 触发 permission denied 导致核心启动失败；
+// 避免 sing-box 回退到原生 Linux netlink (RTM_GETLINK/RTM_GETROUTE) 触发 permission denied，
+// 同时向 sing-box 提供有效的物理默认接口以通过 DefaultDialer 接口检查；
 // 实际出站防回环由 UsePlatformAutoDetectInterfaceControl -> VpnService.protect(fd) 完成。
 type androidNoopInterfaceMonitor struct {
+	bridge       AndroidPlatformBridge
 	myInterfaces []string
 }
 
-func (m *androidNoopInterfaceMonitor) Start() error                                { return nil }
-func (m *androidNoopInterfaceMonitor) Close() error                                { return nil }
-func (m *androidNoopInterfaceMonitor) DefaultInterface() *control.Interface        { return nil }
-func (m *androidNoopInterfaceMonitor) OverrideAndroidVPN() bool                    { return false }
-func (m *androidNoopInterfaceMonitor) AndroidVPNEnabled() bool                     { return true }
+func (m *androidNoopInterfaceMonitor) Start() error { return nil }
+func (m *androidNoopInterfaceMonitor) Close() error { return nil }
+func (m *androidNoopInterfaceMonitor) DefaultInterface() *control.Interface {
+	ni := resolveAndroidInterface(m.bridge)
+	iface := ni.Interface
+	return &iface
+}
+func (m *androidNoopInterfaceMonitor) OverrideAndroidVPN() bool { return false }
+func (m *androidNoopInterfaceMonitor) AndroidVPNEnabled() bool  { return true }
 func (m *androidNoopInterfaceMonitor) RegisterCallback(cb tun.DefaultInterfaceUpdateCallback) *list.Element[tun.DefaultInterfaceUpdateCallback] {
 	return nil
 }
@@ -84,11 +137,11 @@ func (m *androidNoopInterfaceMonitor) MyInterfaces() []string { return m.myInter
 
 func (w *androidPlatformWrapper) UsePlatformDefaultInterfaceMonitor() bool { return w.bridge != nil }
 func (w *androidPlatformWrapper) CreateDefaultInterfaceMonitor(logger logger.Logger) tun.DefaultInterfaceMonitor {
-	return &androidNoopInterfaceMonitor{}
+	return &androidNoopInterfaceMonitor{bridge: w.bridge}
 }
 func (w *androidPlatformWrapper) UsePlatformNetworkInterfaces() bool { return w.bridge != nil }
 func (w *androidPlatformWrapper) NetworkInterfaces() ([]adapter.NetworkInterface, error) {
-	return nil, nil
+	return []adapter.NetworkInterface{resolveAndroidInterface(w.bridge)}, nil
 }
 func (w *androidPlatformWrapper) UnderNetworkExtension() bool             { return false }
 func (w *androidPlatformWrapper) NetworkExtensionIncludeAllNetworks() bool { return false }

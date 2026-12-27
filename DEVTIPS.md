@@ -34,3 +34,7 @@
 - **Android `Proxy.newProxyInstance` 必须实现 `hashCode` / `equals` / `toString`**：`gomobile` 的 `go.Seq.incRef` 会对传入的 Java 接口代理对象调用 `hashCode()` / `equals()`，若 `InvocationHandler` 的 `else` 分支返回 `null`，JVM 拆箱为 `int`/`boolean` 会 100% 抛出 `NullPointerException` 导致 `startWithPlatform` 瞬间崩溃。
 - **Windows TUN + FlowTLS `tcptls` (WinDivert) 路由排除**：`flowtls/socket_windows.go` 用临时 UDP 选路确定 `localIP`，开启 TUN 后必须把 FlowTLS 服务器 IP 写入 `tun-in.route_exclude_address` 才能确保选中物理网卡 IP；且 Windows WinDivert 目前仅支持 IPv4（IPv6 `tcptls` 会报 `仅支持 Linux + IPv4`）。
 - **单核并发批量测速（借鉴 Bettbox）**：单次启动 1 个 `sing-box` 实例承载全部待测节点并发池 + `tcptls` 串行锁 + HTTP 200~399 校验 + 失败自动重试 1 次，彻底告别每节点起独立进程导致的防火墙锁争抢与假超时。
+
+## 2026-12-27 15:26 (北京时间) Android 14 模拟器实测：sing-box 1.14 `no available network interface` 根因
+- 在本机 Android 14 `x86_64` KVM 模拟器（`/opt/android-sdk`，AVD `lkzbox_api34`）中安装 `v2.2.4` 实测，通过 `adb forward tcp:19091 tcp:19090` 拉取 Clash API `/logs?level=debug` 实锤定位：`UsePlatformNetworkInterfaces() == true` 且 `NetworkInterfaces()` 返回 `nil` 时，`sing-box 1.14` 的 `common/dialer/default_parallel_interface.go` 会直接报错 `no available network interface` 导致所有代理连接秒返 502。
+- 必须由 Kotlin `ConnectivityManager` 枚举非 `TRANSPORT_VPN` 的活跃物理网络，将 `name|index|mtu|isWifi` 返回给 `DefaultInterface()` 与 `NetworkInterfaces()`。

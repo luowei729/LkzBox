@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 15:26 (北京时间) — 2.2.6
+
+### Android 14 模拟器真机实测终极根治：解决 `no available network interface` (HTTP 502) 与实时流量统计
+
+- **根因实锤（Android 14 模拟器 Clash API debug 日志）**：`v2.2.4` 虽已成功拉起 `tun0` 与 `sing-box` 核心，但 `DefaultInterface()` 与 `NetworkInterfaces()` 返回空，导致 `sing-box 1.14` 的 `DefaultDialer` 在所有出站拨号（Hy1/Hy2/FlowTLS/AnyTLS）时 1ms 报错 `no available network interface`（HTTP 502）；
+- `core-go/libbox/platform_bridge.go` & `LkzBoxVpnService.kt`：新增 `AndroidPlatformBridge.DefaultInterfaceInfo()`，通过 Android `ConnectivityManager` 实时查询非 VPN 物理网卡（`wlan0`/`rmnet_data0`/`eth0`）的名称、索引、MTU 与类型返回给 `sing-box`，彻底打通 Android 代理出网；
+- `lib/core/adapter/core_adapter.dart`：`PlatformChannelCoreAdapter` 连接后轮询内置 Clash API (`127.0.0.1:19090/connections`)，让 Android 主页与实时连接页同样显示真实上传/下载速率与内存占用。
+
 ## 2026-12-27 15:18 (北京时间) — 2.2.5
 
 ### 根治 Android VPN 代理崩溃、重构 Bettbox 级单核批量测速、修复 Windows 开关互搏与 FlowTLS tcptls

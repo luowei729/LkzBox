@@ -434,6 +434,7 @@ class DesktopCoreAdapter implements CoreAdapter {
 class PlatformChannelCoreAdapter implements CoreAdapter {
   static const _channel = MethodChannel('com.lkzbox/core');
   CoreConnectionState _state = CoreConnectionState.disconnected;
+  Timer? _statsTimer;
 
   final _stateCtrl = StreamController<CoreConnectionState>.broadcast();
   final _statsCtrl = StreamController<CoreRuntimeStats>.broadcast();
@@ -499,12 +500,51 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
       _state = CoreConnectionState.connected;
       _stateCtrl.add(_state);
       _logCtrl.add('[LkzBox] 移动端 VPN 核心已连接就绪');
+      _startStatsPolling(clashApiPort, clashApiSecret);
     } catch (e) {
       _logCtrl.add('[LkzBox] 原生 VPN 启动失败: $e');
       _state = CoreConnectionState.disconnected;
       _stateCtrl.add(_state);
       rethrow;
     }
+  }
+
+  /// 轮询移动端内置 Clash API，让 Android 主页与实时连接页同样显示真实上下行流量与内存占用。
+  void _startStatsPolling(int port, String secret) {
+    _statsTimer?.cancel();
+    var lastUp = 0;
+    var lastDown = 0;
+    _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      try {
+        final resp = await http.get(
+          Uri.parse('http://127.0.0.1:$port/connections'),
+          headers: {'Authorization': 'Bearer $secret'},
+        ).timeout(const Duration(seconds: 1));
+        if (resp.statusCode == 200) {
+          final data = jsonDecode(resp.body) as Map<String, dynamic>;
+          final rawConns = (data['connections'] as List? ?? const [])
+              .whereType<Map>()
+              .map((e) => ActiveConnection.fromClashJson(
+                    Map<String, dynamic>.from(e),
+                  ))
+              .toList();
+          final up = (data['uploadTotal'] as num?)?.toInt() ?? 0;
+          final down = (data['downloadTotal'] as num?)?.toInt() ?? 0;
+          final upSpeed = up >= lastUp ? (up - lastUp) ~/ 2 : 0;
+          final downSpeed = down >= lastDown ? (down - lastDown) ~/ 2 : 0;
+          lastUp = up;
+          lastDown = down;
+          _statsCtrl.add(CoreRuntimeStats(
+            uploadBytes: up,
+            downloadBytes: down,
+            uploadSpeedBps: upSpeed,
+            downloadSpeedBps: downSpeed,
+            memoryBytes: (data['memory'] as num?)?.toInt() ?? 0,
+            connections: rawConns,
+          ));
+        }
+      } catch (_) {}
+    });
   }
 
   @override
@@ -596,6 +636,8 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
 
   @override
   Future<void> stop() async {
+    _statsTimer?.cancel();
+    _statsTimer = null;
     _state = CoreConnectionState.disconnecting;
     _stateCtrl.add(_state);
     try {
@@ -609,6 +651,7 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
 
   @override
   Future<void> dispose() async {
+    _statsTimer?.cancel();
     await _stateCtrl.close();
     await _statsCtrl.close();
     await _logCtrl.close();
