@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 14:46 (北京时间) — 2.2.3
+
+### 紧急根治：修复 Android APK 缺失 `libbox.aar` (`libgojni.so`) 导致代理无反应与全节点测速超时
+
+- `core-go/libbox/gomobile_bind.go` & `core-go/go.mod`：显式引入 `github.com/sagernet/gomobile/bind` 与 `bind/java`，并将 `ParseOptions` 设为包内私有，彻底解决 `gomobile bind` 报 `no Go package in github.com/sagernet/gomobile/bind` 的问题；
+- `LkzBoxVpnService.kt`：将 `startWithPlatform` 迁移至独立后台线程执行并补充明确异常日志；
+- `.github/workflows/release.yml`：移除吞错 `|| echo WARN`，新增 `unzip -l | grep lib/arm64-v8a/libgojni.so` 硬门禁断言，确保每个发布的 APK 必含真实 FlowTLS + Hysteria v1/v2 内核。
+
 ## 2026-12-27 14:30 (北京时间) — 2.2.2
 
 ### 实机诊断修复：Windows 测速极简配置、核心秒退错误暴露与并发防锁

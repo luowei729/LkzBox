@@ -30,10 +30,9 @@ func CoreVersion() string {
 	return constant.Version
 }
 
-// ParseOptions 使用完整注册表（包含 with_flowtls 与 with_quic/hysteria Hy1）解析 sing-box JSON 配置。
-// 之所以用 include.Context(ctx)，是因为 sing-box 的多态出站反序列化依赖 context 中注册的协议工厂；
-// 未注册的协议（例如缺少 with_flowtls 或 hysteria）会在这里立即报错，方便在启动前拦截配置错误。
-func ParseOptions(configJSON string) (option.Options, error) {
+// parseOptions 使用完整注册表（包含 with_flowtls 与 with_quic/hysteria Hy1）解析 sing-box JSON 配置。
+// 保持包内私有，避免 gomobile bind 因 option.Options 非基础类型而拒绝绑定。
+func parseOptions(configJSON string) (option.Options, error) {
 	ctx := include.Context(context.Background())
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(configJSON))
 	if err != nil {
