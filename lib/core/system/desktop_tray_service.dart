@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -124,13 +125,40 @@ class DesktopTrayService with TrayListener {
     } catch (_) {}
   }
 
-  @override
-  void onTrayIconMouseDown() async {
-    // 左键单击托盘图标显示/聚焦主窗口
+  /// 统一安全唤醒主窗口：先从最小化恢复 -> 恢复任务栏 -> 显示 -> 聚焦 -> 强制触发重绘，
+  /// 彻底解决 Windows 隐藏/最小化后再次打开出现纯白屏与托盘消失的问题。
+  static Future<void> showAndFocusWindow() async {
     try {
+      if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
+      await windowManager.setSkipTaskbar(false);
       await windowManager.show();
       await windowManager.focus();
+      WidgetsBinding.instance.scheduleFrame();
     } catch (_) {}
+  }
+
+  /// 统一安全隐藏到系统托盘（不销毁 Flutter 引擎与托盘句柄）。
+  static Future<void> hideToTray() async {
+    try {
+      await windowManager.setSkipTaskbar(true);
+      await windowManager.hide();
+    } catch (_) {}
+  }
+
+  /// 强制重新同步一次托盘图标（防止窗口隐藏/恢复或系统事件导致右下托盘图标消失）。
+  Future<void> ensureTrayAlive() async {
+    _lastIconPath = null;
+    _lastStateSignature = null;
+    await _syncTray();
+  }
+
+  @override
+  void onTrayIconMouseDown() async {
+    // 左键单击托盘图标安全恢复并聚焦主窗口
+    await showAndFocusWindow();
+    await ensureTrayAlive();
   }
 
   @override
@@ -142,8 +170,8 @@ class DesktopTrayService with TrayListener {
   void onTrayMenuItemClick(MenuItem menuItem) async {
     switch (menuItem.key) {
       case 'show_window':
-        await windowManager.show();
-        await windowManager.focus();
+        await showAndFocusWindow();
+        await ensureTrayAlive();
         break;
       case 'toggle_system_proxy':
         await controller

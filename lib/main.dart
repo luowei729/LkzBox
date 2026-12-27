@@ -25,8 +25,7 @@ Future<bool> _acquireDesktopSingleInstance() async {
         await client.drain<void>();
       } catch (_) {}
       client.destroy();
-      await windowManager.show();
-      await windowManager.focus();
+      await DesktopTrayService.showAndFocusWindow();
     });
     return true;
   } catch (_) {
@@ -108,7 +107,7 @@ class LkzBoxApp extends StatefulWidget {
   State<LkzBoxApp> createState() => _LkzBoxAppState();
 }
 
-class _LkzBoxAppState extends State<LkzBoxApp> {
+class _LkzBoxAppState extends State<LkzBoxApp> with WindowListener {
   late final AppController _controller;
   late final bool _ownsController;
   DesktopTrayService? _trayService;
@@ -120,12 +119,35 @@ class _LkzBoxAppState extends State<LkzBoxApp> {
     _controller = widget.controller ?? AppController();
     _controller.init();
     if (_ownsController && DesktopTrayService.isSupported) {
+      windowManager.addListener(this);
       _trayService = DesktopTrayService(_controller)..init();
     }
   }
 
   @override
+  void onWindowClose() async {
+    // 拦截系统关闭（Alt+F4 / 任务栏右键关闭）：统一安全隐藏至托盘，不销毁主窗口与托盘图标
+    await DesktopTrayService.hideToTray();
+    await _trayService?.ensureTrayAlive();
+  }
+
+  @override
+  void onWindowRestore() {
+    // Windows 最小化恢复时强制触发重绘并校验托盘存活，彻底消除白屏
+    WidgetsBinding.instance.scheduleFrame();
+    _trayService?.ensureTrayAlive();
+  }
+
+  @override
+  void onWindowFocus() {
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  @override
   void dispose() {
+    if (_ownsController && DesktopTrayService.isSupported) {
+      windowManager.removeListener(this);
+    }
     _trayService?.dispose();
     if (_ownsController) {
       _controller.dispose();

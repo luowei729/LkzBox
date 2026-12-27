@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 17:48 (北京时间) — 2.2.20
+
+### 紧急根治 Windows 关闭/最小化后再次打开白屏与右下托盘图标消失的严重 Bug
+
+- `lib/main.dart`、`lib/core/system/desktop_tray_service.dart`、`lib/widgets/desktop_title_bar.dart`：
+  - 为 `_LkzBoxAppState` 混入并注册 `WindowListener`，正确拦截 `onWindowClose()`（走 `setSkipTaskbar(true) + hide()` 安全隐藏到托盘，绝不销毁底层窗口与托盘句柄）；
+  - 统一 `DesktopTrayService.showAndFocusWindow()` 唤醒序列：`isMinimized() -> restore()` → `setSkipTaskbar(false)` → `show()` → `focus()` → `scheduleFrame()` 强制重绘，并在 `onWindowRestore` / 单实例唤醒 / 托盘点击时调用 `ensureTrayAlive()`，彻底消灭恢复白屏与托盘消失。
+
 ## 2026-12-27 17:44 (北京时间) — 2.2.19
 
 ### 全仓代码审查收官：日志最新置顶跟随、4 色高辨识度背景托盘图标与性能优化
