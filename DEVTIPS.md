@@ -10,6 +10,15 @@
 - **约束**：仅 Windows（WinDivert）与 Linux（`CAP_NET_RAW` + nft）桌面端可运行 `tcptls` (FakeTCP)；macOS / Android / Android TV / HarmonyOS 默认无 raw socket 权限，应使用 `h3`（RFC 9001 Initial + SNI）或 `udp`（无 QUIC 特征纯加密 UDP）。
 - **实现**：`PlatformCapabilities.supportsFlowTlsFakeTcp` 在节点编辑页给出明确提示，在点击连接前拦截并引导一键切换 `h3`/`udp`（服务端同端口默认三模共存，无缝切换）。
 
+## 4. `sing-box 1.14` 移除旧版 DNS `address` 字段导致全部测速超时与代理不通（2026-12-27 13:50 北京时间）
+
+- **根因**：`sing-box 1.14.0` 已彻底移除 `dns.servers[].address` 旧写法，传入旧写法会直接导致核心反序列化失败退出，表现为所有协议（Hy1/Hy2/FlowTLS）测速全部超时且连接不通。
+- **修复**：`SingBoxConfigGenerator` 改为结构化 DNS server 对象（`type: "https"/"tls"/"udp"/"local"` + `server` + `server_port`）并设置 `route.default_domain_resolver = "direct-dns"`；同时 Android 端通过 `AndroidPlatformBridge` (`OpenTunFD` + `ProtectFD`) 将 `VpnService` 的 TUN fd 与 `protect(fd)` 注入 `sing-box`。
+
+## 5. UI 配色规范：所有开关与卡片保持原 AeroBox 低调暗夜蓝灰（2026-12-27 13:50 北京时间）
+
+- **规范**：界面上的所有开关（Switch）、卡片、边框与按钮不得使用高饱和度绿/黄/红等彩色高亮，统一沿用原项目低调蓝灰 Material 3 色板（`#111418` / `#1A1C20` / `#AEC6FF` / `#3E4759`）；4 色小飞机状态仅用于桌面任务栏托盘图标。
+
 ## 3. v2board 订阅 UA 联动（2026-12-27 12:52 北京时间）
 
 - LkzBox 拉取远程订阅时携带 `User-Agent: LkzBox/2.0.0 (sing-box 1.14.4)`，并在 `/root/v2board/app/Http/Controllers/V1/Client/ClientController.php` 补齐 `lkzbox` 识别与 `version_compare` 修正，确保新版与旧版 v2board 均直接返回包含 `flowtls` + `hysteria` (Hy1) 的完整 sing-box 订阅。

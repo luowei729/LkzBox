@@ -1,5 +1,15 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 13:52 (北京时间) — 2.1.1
+
+### 根治修复：sing-box 1.14 DNS 格式、Android TUN 代理接线、低压低调 UI 配色与 CI 卡顿
+
+- **根治全协议测速超时与代理不通**：
+  - `lib/core/config/config_generator.dart` 迁移至 `sing-box 1.14` 原生结构化 DNS 格式（`type: https/tls/udp/local`）并显式配置 `route.default_domain_resolver = "direct-dns"`，彻底消除 1.14 移除旧版 `address` 字段导致的配置反序列化失败；
+  - `core-go/libbox/platform_android.go` 与 `LkzBoxVpnService.kt` 补齐 `AndroidPlatformBridge`（`dup(tunFd)` 接管 Android `VpnService` TUN + `protect(fd)` 防回环），解决 Android 开启 VPN 后代理不通问题。
+- **恢复低调暗夜蓝灰 UI 配色规范**：移除主页双卡开关与大圆按钮上的鲜绿/黄/红彩色高亮（4 色仅保留在右下角系统托盘小飞机图标），并将此规范写入 `AGENTS.md` 与 `DEVTIPS.md`。
+- **修复 CI 报错与 macOS 队列卡死**：Linux CI 补齐 `libayatana-appindicator3-dev`；`build-macos` 设 `continue-on-error: true` 与 20 分钟超时，避免 GitHub macOS arm64 队列拥堵阻塞整个 Release 发布。
+
 ## 2026-12-27 13:30 (北京时间) — 2.1.0
 
 ### 桌面端体验全面升级：系统代理 + 虚拟网卡双开关、4 色飞机状态与系统托盘

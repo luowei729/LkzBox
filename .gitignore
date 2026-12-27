@@ -13,6 +13,13 @@ android/local.properties
 android/app/libs/libbox.aar
 *.apk
 *.aab
+# Signing / Credentials (NEVER commit private keys or certs!)
+store/
+*.pem
+*.p12
+*.p7b
+*.cer
+*.csr
 *.jks
 *.keystore
 

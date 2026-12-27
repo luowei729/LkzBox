@@ -138,18 +138,12 @@ class SingBoxConfigGenerator {
         'level': 'info',
         'timestamp': true,
       },
+      // 严格采用 sing-box 1.14 原生结构化 DNS 格式（1.14 已移除旧版 address 字段），
+      // 并通过 route.default_domain_resolver = direct-dns 彻底杜绝节点域名解析回环死锁。
       'dns': {
         'servers': [
-          {
-            'tag': 'remote-dns',
-            'address': settings.remoteDns,
-            'detour': 'proxy',
-          },
-          {
-            'tag': 'direct-dns',
-            'address': settings.directDns,
-            'detour': 'direct',
-          },
+          _buildDnsServer('remote-dns', settings.remoteDns, detour: 'proxy'),
+          _buildDnsServer('direct-dns', settings.directDns),
         ],
         'final': settings.routingMode == RoutingMode.direct
             ? 'direct-dns'
@@ -163,6 +157,7 @@ class SingBoxConfigGenerator {
       ],
       'route': {
         'auto_detect_interface': true,
+        'default_domain_resolver': 'direct-dns',
         'rules': routeRules,
         'final': finalOutbound,
       },
@@ -175,6 +170,42 @@ class SingBoxConfigGenerator {
     };
 
     return const JsonEncoder.withIndent('  ').convert(config);
+  }
+
+  /// 将用户输入或默认的 DNS 地址（https:// / tls:// / udp IP）转为 sing-box 1.14 结构化 DNS 对象。
+  static Map<String, dynamic> _buildDnsServer(
+    String tag,
+    String rawAddress, {
+    String? detour,
+  }) {
+    final addr = rawAddress.trim();
+    final map = <String, dynamic>{'tag': tag};
+    if (addr.startsWith('https://')) {
+      final uri = Uri.tryParse(addr);
+      map['type'] = 'https';
+      map['server'] = uri?.host.isNotEmpty == true ? uri!.host : '1.1.1.1';
+      map['server_port'] = uri?.hasPort == true ? uri!.port : 443;
+      map['path'] =
+          (uri?.path.isNotEmpty == true) ? uri!.path : '/dns-query';
+    } else if (addr.startsWith('tls://')) {
+      final uri = Uri.tryParse(addr);
+      map['type'] = 'tls';
+      map['server'] = uri?.host.isNotEmpty == true ? uri!.host : '1.1.1.1';
+      map['server_port'] = uri?.hasPort == true ? uri!.port : 853;
+    } else if (addr == 'local') {
+      map['type'] = 'local';
+    } else {
+      final cleaned = addr.replaceFirst(RegExp(r'^udp://'), '');
+      final parts = cleaned.split(':');
+      map['type'] = 'udp';
+      map['server'] = parts.first.isNotEmpty ? parts.first : '223.5.5.5';
+      map['server_port'] =
+          parts.length > 1 ? (int.tryParse(parts[1]) ?? 53) : 53;
+    }
+    if (detour != null && detour.isNotEmpty) {
+      map['detour'] = detour;
+    }
+    return map;
   }
 
   /// 将单个 ProxyNode 转换为合法的 sing-box outbound 对象。

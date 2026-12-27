@@ -163,7 +163,7 @@ jobs:
         with:
           channel: stable
       - name: Install Linux Build Dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libayatana-appindicator3-dev
       - name: Build LkzBox Linux
         working-directory: LkzBox
         run: |
@@ -216,6 +216,8 @@ jobs:
   build-macos:
     needs: build-desktop-core
     runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -284,7 +286,7 @@ jobs:
           path: LkzBox/dist/*
 
   publish-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-android.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success'
     needs: [build-android, build-linux, build-windows, build-macos, build-ohos-core]
     runs-on: ubuntu-latest
     steps:

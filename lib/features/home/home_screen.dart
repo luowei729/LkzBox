@@ -50,7 +50,6 @@ class HomeScreen extends StatelessWidget {
                             children: [
                               _ConnectCircleButton(
                                 state: state,
-                                accentColor: controller.airplaneStatusColor,
                                 onPressed: () async {
                                   final err = await controller.toggleConnection();
                                   if (err != null && context.mounted) {
@@ -68,10 +67,9 @@ class HomeScreen extends StatelessWidget {
                                     .titleLarge
                                     ?.copyWith(
                                       fontWeight: FontWeight.w600,
-                                      color: controller.airplaneStatusColor ??
-                                          (state == CoreConnectionState.connected
-                                              ? scheme.primary
-                                              : scheme.onSurface),
+                                      color: state == CoreConnectionState.connected
+                                          ? scheme.primary
+                                          : scheme.onSurface,
                                     ),
                               ),
                             ],
@@ -91,7 +89,6 @@ class HomeScreen extends StatelessWidget {
                               title: '系统代理',
                               subtitle: '端口 ${controller.settings.httpInboundPort}',
                               enabled: controller.settings.systemProxyEnabled,
-                              activeColor: const Color(0xFF4ADE80),
                               onChanged: (v) async {
                                 final err =
                                     await controller.setSystemProxyEnabled(v);
@@ -110,7 +107,6 @@ class HomeScreen extends StatelessWidget {
                               title: '虚拟网卡',
                               subtitle: 'TUN 接管',
                               enabled: controller.settings.tunModeEnabled,
-                              activeColor: const Color(0xFFFACC15),
                               onChanged: (v) async {
                                 final err =
                                     await controller.setTunModeEnabled(v);
@@ -490,12 +486,10 @@ class _ConnectCircleButton extends StatefulWidget {
   const _ConnectCircleButton({
     required this.state,
     required this.onPressed,
-    this.accentColor,
   });
 
   final CoreConnectionState state;
   final VoidCallback onPressed;
-  final Color? accentColor;
 
   @override
   State<_ConnectCircleButton> createState() => _ConnectCircleButtonState();
@@ -511,7 +505,7 @@ class _ConnectCircleButtonState extends State<_ConnectCircleButton> {
     final busy = widget.state == CoreConnectionState.connecting ||
         widget.state == CoreConnectionState.disconnecting;
 
-    final activeColor = widget.accentColor ?? scheme.primary;
+    final activeColor = scheme.primary;
     final ringColor = connected
         ? activeColor
         : (_focused
@@ -562,14 +556,14 @@ class _ConnectCircleButtonState extends State<_ConnectCircleButton> {
   }
 }
 
-/// 桌面端首页「系统代理」/「虚拟网卡」双开关卡片（对齐参考图圆角细边框 + 右下 Switch 布局）。
+/// 桌面端首页「系统代理」/「虚拟网卡」双开关卡片：
+/// 严格遵循原 AeroBox 低调暗夜蓝灰配色规范，不使用鲜艳彩色高亮。
 class _DesktopModeToggleCard extends StatelessWidget {
   const _DesktopModeToggleCard({
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.enabled,
-    required this.activeColor,
     required this.onChanged,
   });
 
@@ -577,23 +571,20 @@ class _DesktopModeToggleCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool enabled;
-  final Color activeColor;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: enabled
-          ? activeColor.withValues(alpha: 0.10)
-          : scheme.surfaceContainerLow,
+      color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(
           color: enabled
-              ? activeColor.withValues(alpha: 0.55)
-              : scheme.outline.withValues(alpha: 0.20),
-          width: 1.2,
+              ? scheme.outline.withValues(alpha: 0.45)
+              : scheme.outline.withValues(alpha: 0.16),
+          width: 1,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -609,7 +600,7 @@ class _DesktopModeToggleCard extends StatelessWidget {
                   Icon(
                     icon,
                     size: 18,
-                    color: enabled ? activeColor : scheme.onSurfaceVariant,
+                    color: enabled ? scheme.primary : scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -634,8 +625,6 @@ class _DesktopModeToggleCard extends StatelessWidget {
                   Switch(
                     value: enabled,
                     onChanged: onChanged,
-                    activeThumbColor: Colors.black87,
-                    activeTrackColor: activeColor,
                   ),
                 ],
               ),

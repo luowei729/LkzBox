@@ -9,12 +9,14 @@ import (
 	"time"
 
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
 )
 
 // CoreBuildVersion 由构建脚本通过 -ldflags 注入，与 /root/FlowTLS/VERSION 保持一致。
@@ -73,8 +75,14 @@ func NewService() *Service {
 	return &Service{}
 }
 
-// Start 解析配置并启动核心实例；若已有运行中实例则先安全关闭，防止端口冲突或资源泄漏。
+// Start 解析配置并启动核心实例（桌面端无 PlatformInterface 时使用）。
 func (s *Service) Start(configJSON string) error {
+	return s.StartWithPlatform(configJSON, nil)
+}
+
+// StartWithPlatform 解析配置并启动核心实例；在 Android / Android TV 上传入 AndroidPlatformBridge
+// 以接管系统 VpnService 创建的 TUN fd 并调用 protect(fd) 防止流量回环。
+func (s *Service) StartWithPlatform(configJSON string, bridge AndroidPlatformBridge) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -93,6 +101,10 @@ func (s *Service) Start(configJSON string) error {
 	if err != nil {
 		cancel()
 		return fmt.Errorf("配置解析失败: %w", err)
+	}
+
+	if bridge != nil {
+		ctx = service.ContextWith[adapter.PlatformInterface](ctx, &androidPlatformWrapper{bridge: bridge})
 	}
 
 	instance, err := box.New(box.Options{
