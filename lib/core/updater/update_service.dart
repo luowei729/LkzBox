@@ -141,13 +141,13 @@ class UpdateService {
     final List<String> preferredPatterns;
     switch (os) {
       case 'windows':
-        preferredPatterns = ['windows-amd64-setup.exe', 'windows', '.exe'];
+        preferredPatterns = ['windows-amd64-setup.exe', 'windows-amd64.zip', 'windows', '.exe'];
         break;
       case 'macos':
         preferredPatterns = ['macos-arm64.dmg', 'macos', '.dmg'];
         break;
       case 'linux':
-        preferredPatterns = ['linux-amd64.appimage', 'linux', '.appimage', '.deb'];
+        preferredPatterns = ['linux-amd64.appimage', 'linux-amd64.tar.gz', 'linux', '.appimage', '.deb'];
         break;
       case 'android':
         preferredPatterns = ['android-arm64-v8a.apk', 'android', '.apk'];

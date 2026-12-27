@@ -1,4 +1,4 @@
-package com.lkzbox
+package com.lkzbox.lkzbox
 
 import android.content.Intent
 import android.service.quicksettings.Tile

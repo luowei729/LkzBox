@@ -1,4 +1,4 @@
-package com.lkzbox
+package com.lkzbox.lkzbox
 
 import android.app.Activity
 import android.content.Intent
@@ -9,8 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * LkzBox Android / Android TV 主入口 Activity。
- * 注册 MethodChannel("com.lkzbox/core")，承接 Flutter 层的 startVpn / stopVpn 调用，
- * 并在首次启动 VPN 时自动申请系统 VpnService 授权。
+ * 包名 com.lkzbox.lkzbox 与 flutter create --org com.lkzbox --project-name lkzbox 严格一致。
  */
 class MainActivity : FlutterActivity() {
 

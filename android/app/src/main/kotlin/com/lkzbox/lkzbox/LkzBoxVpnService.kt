@@ -1,4 +1,4 @@
-package com.lkzbox
+package com.lkzbox.lkzbox
 
 import android.content.Intent
 import android.net.VpnService
@@ -7,7 +7,7 @@ import android.os.ParcelFileDescriptor
 /**
  * LkzBox Android / Android TV 统一 VPN 服务。
  * 通过建立系统 TUN 虚拟网卡，将流量交由 FlowTLS sing-box (libbox.aar) 核心处理，
- * 同时天然支持 FlowTLS h3 / udp 模式下的 protect(fd) 防回环与 Hysteria v1/v2。
+ * 天然支持 FlowTLS h3 / udp 模式下的 protect(fd) 防回环与 Hysteria v1/v2。
  */
 class LkzBoxVpnService : VpnService() {
 
@@ -57,8 +57,8 @@ class LkzBoxVpnService : VpnService() {
     }
 
     companion object {
-        const val ACTION_START = "com.lkzbox.action.START_VPN"
-        const val ACTION_STOP = "com.lkzbox.action.STOP_VPN"
+        const val ACTION_START = "com.lkzbox.lkzbox.action.START_VPN"
+        const val ACTION_STOP = "com.lkzbox.lkzbox.action.STOP_VPN"
         const val EXTRA_CONFIG = "config_json"
     }
 }
