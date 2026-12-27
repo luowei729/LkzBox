@@ -102,7 +102,6 @@ jobs:
         with:
           channel: stable
           cache: true
-          cache: true
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
