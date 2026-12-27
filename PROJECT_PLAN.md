@@ -14,3 +14,4 @@
 - [ ] 桌面端系统托盘（Windows/macOS/Linux）与提权守护服务（支持一键免弹窗启用 TUN / `tcptls`）
 - [ ] Android 真机 `gomobile` 产出 `libbox.aar` 端到端联调与相机扫码导入
 - [ ] HarmonyOS 7 OpenHarmony Flutter 引擎 + `hvigorw` 真机 `.hap` 打包联调
+- [x] `v2.2.3` / `v2.2.4` Android 真机内核完整打包（`libgojni.so` 48MB + DEX 签名字节级校验通过 + Android 11+ SELinux netlink 绕过 + 前台通知 + 错误回传）

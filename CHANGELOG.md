@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 14:58 (北京时间) — 2.2.4
+
+### Android 11+ 真机运行时根治：绕过 SELinux netlink 限制、补全前台通知与同步错误回传
+
+- `core-go/libbox/platform_bridge.go`：新增轻量无 netlink 的 `androidNoopInterfaceMonitor`，让 `UsePlatformDefaultInterfaceMonitor()` 与 `UsePlatformNetworkInterfaces()` 返回 `true`，彻底消除 Android 11+ SELinux 禁止普通 App 访问 Linux netlink (`RTM_GETLINK/RTM_GETROUTE`) 导致核心启动失败的问题（出站防回环仍由 `VpnService.protect(fd)` 全程保障）；
+- `lib/core/config/config_generator.dart`：Android 端 `generateForUrlTest` 设置 `auto_detect_interface: false`（与原 AeroBox 对齐），Android 端 TUN 入站使用 `tun0` 且不启用桌面专属 `strict_route`；
+- `LkzBoxVpnService.kt` & `MainActivity.kt`：补全 Android 8~15 标准前台 VPN 通知（`startForeground` + `specialUse`）；`startVpn` 通过 `CountDownLatch` 真实等待核心启动完成并将错误原因实时回传给 Flutter，不再静默失败；`urlTest` 展开反射异常并记录 `Log.e`。
+
 ## 2026-12-27 14:46 (北京时间) — 2.2.3
 
 ### 紧急根治：修复 Android APK 缺失 `libbox.aar` (`libgojni.so`) 导致代理无反应与全节点测速超时

@@ -25,6 +25,14 @@ class PlatformCapabilities {
     }
   }
 
+  static bool get isAndroid {
+    try {
+      return Platform.isAndroid;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static bool get isMobileOrHarmony {
     try {
       return Platform.isAndroid || Platform.isIOS || Platform.operatingSystem == 'ohos';
@@ -48,18 +56,21 @@ class SingBoxConfigGenerator {
   }) {
     final inbounds = <Map<String, dynamic>>[];
 
+    final isAndroid = PlatformCapabilities.isAndroid;
+
     // 1) TUN 入站（移动端 VPN / 桌面端 TUN 模式）
-    if (enableTunInbound && settings.tunModeEnabled) {
+    // Android 上由 VpnService.Builder 接管路由，使用 tun0 且不启用桌面专属 strict_route，避免 sing-tun 触碰受限 netlink。
+    if (enableTunInbound && (isAndroid || settings.tunModeEnabled)) {
       inbounds.add({
         'type': 'tun',
         'tag': 'tun-in',
-        'interface_name': 'lkzbox0',
+        'interface_name': isAndroid ? 'tun0' : 'lkzbox0',
         'address': settings.ipv6Enabled
             ? ['172.19.0.1/30', 'fdfe:dcba:9876::1/126']
             : ['172.19.0.1/30'],
         'mtu': 1400,
         'auto_route': true,
-        'strict_route': true,
+        if (!isAndroid) 'strict_route': true,
         'stack': 'gvisor',
       });
     }
@@ -196,7 +207,8 @@ class SingBoxConfigGenerator {
         {'type': 'direct', 'tag': 'direct'},
       ],
       'route': {
-        'auto_detect_interface': true,
+        // Android 11+ SELinux 禁止普通 App 访问 Linux netlink，测速实例无 PlatformInterface 必须关闭 auto_detect_interface（与原 AeroBox 一致）
+        'auto_detect_interface': !PlatformCapabilities.isAndroid,
         'default_domain_resolver': 'direct-dns',
         'final': 'proxy',
       },

@@ -22,3 +22,10 @@
 ## 3. v2board 订阅 UA 联动（2026-12-27 12:52 北京时间）
 
 - LkzBox 拉取远程订阅时携带 `User-Agent: LkzBox/2.0.0 (sing-box 1.14.4)`，并在 `/root/v2board/app/Http/Controllers/V1/Client/ClientController.php` 补齐 `lkzbox` 识别与 `version_compare` 修正，确保新版与旧版 v2board 均直接返回包含 `flowtls` + `hysteria` (Hy1) 的完整 sing-box 订阅。
+
+## 2026-12-27 14:58 (北京时间) Android 11+ SELinux netlink 与 gomobile 实锤经验
+- **gomobile bind 必须显式依赖 `github.com/sagernet/gomobile/bind`**：否则 CI 会报 `no Go package in github.com/sagernet/gomobile/bind`；且绝不能用 `|| echo WARN` 吞错，必须在 CI 中用 `unzip -l | grep "lib/arm64-v8a/libgojni.so"` 硬门禁保证真实 `.so` 被打入 APK（实测 `v2.2.3` arm64 APK 含 48MB `libgojni.so`）。
+- **Android 11+ SELinux 禁止普通 App 访问 Linux netlink**：
+  1. `androidPlatformWrapper` 必须让 `UsePlatformDefaultInterfaceMonitor()` 返回 `true` 并提供无 netlink 的 `DefaultInterfaceMonitor` 实现，否则 `sing-box` 的 `route/network.go` 会调 `tun.NewNetworkUpdateMonitor` 触发 `permission denied`；
+  2. `UrlTest` 测速专用配置在 Android 上必须设置 `auto_detect_interface: false`（与原 AeroBox `ConfigGenerator.kt` 一致）；
+  3. `LkzBoxVpnService` 必须按 Android 8~15 规范调用 `startForeground(..., FOREGROUND_SERVICE_TYPE_SPECIAL_USE)` 并通过 `CountDownLatch` 同步回传核心真实启动结果。

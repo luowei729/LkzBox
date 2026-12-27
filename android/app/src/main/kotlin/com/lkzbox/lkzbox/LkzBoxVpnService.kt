@@ -1,16 +1,26 @@
 package com.lkzbox.lkzbox
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * LkzBox Android / Android TV 统一 VPN 服务。
- * 通过 AndroidPlatformBridge 动态代理将 VpnService 的 tunFd 与 protect(fd) 传入 libbox.aar，
- * 并在独立后台线程启动 sing-box 核心，确保 FlowTLS (h3/udp)、Hysteria v1/v2、AnyTLS 全协议畅通。
+ * 1. 按 Android 8~15 规范启动前台服务通知，防止锁屏/切后台被系统回收；
+ * 2. 通过 AndroidPlatformBridge 动态代理将 VpnService 的 tunFd 与 protect(fd) 传入 libbox.aar；
+ * 3. 将核心真实启动结果同步回传给 MainActivity，彻底消除“点击无反应/静默失败”。
  */
 class LkzBoxVpnService : VpnService() {
 
@@ -30,10 +40,57 @@ class LkzBoxVpnService : VpnService() {
                 val perAppPackages = intent.getStringArrayListExtra(EXTRA_PER_APP_PACKAGES) ?: arrayListOf()
                 if (configJson.isNotBlank()) {
                     startVpn(configJson, perAppEnabled, perAppPackages)
+                } else {
+                    notifyStartResult("配置内容为空")
                 }
             }
         }
         return START_STICKY
+    }
+
+    private fun startForegroundCompat() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "LkzBox VPN 运行状态",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "保持 LkzBox 代理核心在后台稳定运行"
+                setShowBadge(false)
+            }
+            manager?.createNotificationChannel(channel)
+        }
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, piFlags)
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
+            .setContentTitle("LkzBox 已连接")
+            .setContentText("FlowTLS / sing-box 代理核心运行中")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setOngoing(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
     }
 
     private fun startVpn(
@@ -42,6 +99,9 @@ class LkzBoxVpnService : VpnService() {
         perAppPackages: List<String>
     ) {
         stopVpn()
+        runCatching { startForegroundCompat() }
+            .onFailure { Log.w(TAG, "startForegroundCompat warning", it) }
+
         val builder = Builder()
             .setSession("LkzBox")
             .setMtu(1400)
@@ -60,7 +120,10 @@ class LkzBoxVpnService : VpnService() {
         }
 
         val pfd = builder.establish() ?: run {
-            Log.e(TAG, "VpnService.Builder.establish() returned null")
+            val err = "VpnService.Builder.establish() 返回空，请检查系统 VPN 权限或是否与其他 VPN 冲突"
+            Log.e(TAG, err)
+            notifyStartResult(err)
+            stopSelf()
             return
         }
         tunInterface = pfd
@@ -93,9 +156,14 @@ class LkzBoxVpnService : VpnService() {
                 startWithPlatform.invoke(svc, configJson, bridgeProxy)
                 libboxService = svc
                 Log.i(TAG, "FlowTLS sing-box core started on Android TUN fd=${pfd.fd}")
+                notifyStartResult(null)
             } catch (t: Throwable) {
-                Log.e(TAG, "Failed to start FlowTLS sing-box core via libbox.aar", t)
+                val real = (t as? InvocationTargetException)?.targetException ?: t
+                val msg = "${real.javaClass.simpleName}: ${real.message ?: real.toString()}"
+                Log.e(TAG, "Failed to start FlowTLS sing-box core via libbox.aar: $msg", real)
                 stopVpn()
+                stopSelf()
+                notifyStartResult(msg)
             }
         }
     }
@@ -109,6 +177,14 @@ class LkzBoxVpnService : VpnService() {
         }
         runCatching { tunInterface?.close() }
         tunInterface = null
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -119,10 +195,38 @@ class LkzBoxVpnService : VpnService() {
 
     companion object {
         private const val TAG = "LkzBoxVpnService"
+        private const val CHANNEL_ID = "lkzbox_vpn_channel"
+        private const val NOTIF_ID = 1001
         const val ACTION_START = "com.lkzbox.lkzbox.action.START_VPN"
         const val ACTION_STOP = "com.lkzbox.lkzbox.action.STOP_VPN"
         const val EXTRA_CONFIG = "config_json"
         const val EXTRA_PER_APP_ENABLED = "per_app_enabled"
         const val EXTRA_PER_APP_PACKAGES = "per_app_packages"
+
+        @Volatile
+        private var startLatch: CountDownLatch? = null
+
+        @Volatile
+        private var lastStartError: String? = null
+
+        fun prepareStartAwait(): CountDownLatch {
+            lastStartError = null
+            val latch = CountDownLatch(1)
+            startLatch = latch
+            return latch
+        }
+
+        fun awaitStartResult(latch: CountDownLatch, timeoutSeconds: Long = 8): String? {
+            val done = latch.await(timeoutSeconds, TimeUnit.SECONDS)
+            if (!done) {
+                return "启动 FlowTLS 核心超时（>${timeoutSeconds}s）"
+            }
+            return lastStartError
+        }
+
+        private fun notifyStartResult(error: String?) {
+            lastStartError = error
+            startLatch?.countDown()
+        }
     }
 }

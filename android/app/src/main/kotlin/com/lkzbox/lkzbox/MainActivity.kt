@@ -7,10 +7,12 @@ import android.graphics.Color
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.Executors
 
 /**
@@ -58,8 +60,7 @@ class MainActivity : FlutterActivity() {
                             @Suppress("DEPRECATION")
                             startActivityForResult(prepareIntent, REQ_VPN_PERMISSION)
                         } else {
-                            dispatchStartVpn(config, perAppEnabled, perAppPackages)
-                            result.success(null)
+                            dispatchStartVpnAndAwait(config, perAppEnabled, perAppPackages, result)
                         }
                     }
                     "stopVpn" -> {
@@ -72,7 +73,7 @@ class MainActivity : FlutterActivity() {
                     "urlTest" -> {
                         val config = call.argument<String>("config").orEmpty()
                         val testUrl = call.argument<String>("url") ?: "http://www.gstatic.com/generate_204"
-                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 5000
+                        val timeoutMs = call.argument<Int>("timeoutMs") ?: 8000
                         ioExecutor.execute {
                             val latency = invokeLibboxUrlTest(config, testUrl, timeoutMs)
                             runOnUiThread { result.success(latency) }
@@ -99,7 +100,7 @@ class MainActivity : FlutterActivity() {
 
     /**
      * 通过反射调用 gomobile 编译打入的 libbox.aar 中的 Libbox.urlTest，
-     * 完整支持 Hy1 / Hy2 / TUIC / FlowTLS 三模真实协议握手测速。
+     * 完整支持 Hy1 / Hy2 / TUIC / FlowTLS 三模真实协议握手测速，并输出详细错误日志。
      */
     private fun invokeLibboxUrlTest(configJson: String, testUrl: String, timeoutMs: Int): Int {
         return try {
@@ -113,7 +114,9 @@ class MainActivity : FlutterActivity() {
             )
             val ms = method.invoke(null, configJson, "proxy", testUrl, timeoutMs.toLong()) as Number
             ms.toInt()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            val real = (t as? InvocationTargetException)?.targetException ?: t
+            Log.e(TAG, "Libbox.urlTest failed: ${real.javaClass.simpleName}: ${real.message}", real)
             -1
         }
     }
@@ -145,26 +148,41 @@ class MainActivity : FlutterActivity() {
             pendingResult = null
             pendingConfig = null
             if (resultCode == Activity.RESULT_OK && !cfg.isNullOrBlank()) {
-                dispatchStartVpn(cfg, perApp, pkgs)
-                res?.success(null)
+                dispatchStartVpnAndAwait(cfg, perApp, pkgs, res)
             } else {
                 res?.error("VPN_DENIED", "用户取消了 VPN 授权", null)
             }
         }
     }
 
-    private fun dispatchStartVpn(
+    private fun dispatchStartVpnAndAwait(
         configJson: String,
         perAppEnabled: Boolean,
-        perAppPackages: ArrayList<String>
+        perAppPackages: ArrayList<String>,
+        result: MethodChannel.Result?
     ) {
+        val latch = LkzBoxVpnService.prepareStartAwait()
         val intent = Intent(this, LkzBoxVpnService::class.java).apply {
             action = LkzBoxVpnService.ACTION_START
             putExtra(LkzBoxVpnService.EXTRA_CONFIG, configJson)
             putExtra(LkzBoxVpnService.EXTRA_PER_APP_ENABLED, perAppEnabled)
             putStringArrayListExtra(LkzBoxVpnService.EXTRA_PER_APP_PACKAGES, perAppPackages)
         }
-        startService(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        ioExecutor.execute {
+            val err = LkzBoxVpnService.awaitStartResult(latch, timeoutSeconds = 8)
+            runOnUiThread {
+                if (err == null) {
+                    result?.success(null)
+                } else {
+                    result?.error("VPN_START_FAILED", err, null)
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -173,6 +191,7 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        private const val TAG = "LkzBoxMainActivity"
         private const val CHANNEL = "com.lkzbox/core"
         private const val REQ_VPN_PERMISSION = 10086
     }
