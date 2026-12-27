@@ -1,5 +1,12 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 14:30 (北京时间) — 2.2.2
+
+### 实机诊断修复：Windows 测速极简配置、核心秒退错误暴露与并发防锁
+
+- `SingBoxConfigGenerator.generateForUrlTest`：测速专用极简配置直走 UDP `223.5.5.5:53`、不启 `inbounds`/`clash_api`，超时放宽至 `8000ms`、桌面并发度控制为 `2`，彻底解决多进程争抢 Windows 防火墙规则锁与 DoH 冷启动导致的 `flowtls` / `hy1` / `hy2` 假超时；
+- `DesktopCoreAdapter.start`：启动核心后等待 500ms 校验进程存活，若因非管理员权限无法启动 TUN 或端口冲突秒退，直接将真实错误原因弹窗提示用户。
+
 ## 2026-12-27 14:06 (北京时间) — 2.2.0
 
 ### 功能实装去空壳 + 移除示例节点 + Android APK 持久化签名覆盖安装

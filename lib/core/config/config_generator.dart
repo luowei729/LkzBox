@@ -172,6 +172,38 @@ class SingBoxConfigGenerator {
     return const JsonEncoder.withIndent('  ').convert(config);
   }
 
+  /// 生成专用于真实协议 UrlTest 测速的极简配置：
+  /// 1) 不启动任何 inbound / clash_api，零端口冲突；
+  /// 2) direct-dns 直接走 UDP 223.5.5.5:53，避免 DoH TLS 冷启动拖慢测速；
+  /// 3) 开启 auto_detect_interface，确保 Windows/macOS/Linux UDP 路由准确。
+  static String generateForUrlTest({required ProxyNode node}) {
+    final config = <String, dynamic>{
+      'log': {'level': 'error'},
+      'dns': {
+        'servers': [
+          {
+            'type': 'udp',
+            'tag': 'direct-dns',
+            'server': '223.5.5.5',
+            'server_port': 53,
+          },
+        ],
+        'final': 'direct-dns',
+        'strategy': 'ipv4_only',
+      },
+      'outbounds': [
+        buildOutbound(node),
+        {'type': 'direct', 'tag': 'direct'},
+      ],
+      'route': {
+        'auto_detect_interface': true,
+        'default_domain_resolver': 'direct-dns',
+        'final': 'proxy',
+      },
+    };
+    return const JsonEncoder.withIndent('  ').convert(config);
+  }
+
   /// 将用户输入或默认的 DNS 地址（https:// / tls:// / udp IP）转为 sing-box 1.14 结构化 DNS 对象。
   static Map<String, dynamic> _buildDnsServer(
     String tag,

@@ -29,7 +29,7 @@ class ReleaseInfo {
 class UpdateService {
   static const String repoOwner = 'luowei729';
   static const String repoName = 'LkzBox';
-  static const String currentVersion = '2.2.1';
+  static const String currentVersion = '2.2.2';
   static const String coreVersion = '1.14.4-rev.53';
 
   static const String latestReleaseApi =

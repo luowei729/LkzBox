@@ -182,15 +182,21 @@ class DesktopCoreAdapter implements CoreAdapter {
 
       final proc = await Process.start(coreBin, ['run', '-c', cfgFile.path]);
       _process = proc;
+      final stderrBuf = StringBuffer();
+      var exitedEarly = false;
+      var earlyExitCode = 0;
 
       proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         _logCtrl.add(line);
       });
       proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+        stderrBuf.writeln(line);
         _logCtrl.add('[ERR] $line');
       });
 
       proc.exitCode.then((code) {
+        exitedEarly = true;
+        earlyExitCode = code;
         _logCtrl.add('[LkzBox] 核心进程已退出 (exitCode=$code)');
         _statsTimer?.cancel();
         _process = null;
@@ -198,6 +204,17 @@ class DesktopCoreAdapter implements CoreAdapter {
           _emitState(CoreConnectionState.disconnected);
         }
       });
+
+      // 等待 500ms 确认核心未因权限不足(如非管理员开 TUN)或端口冲突秒退
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (exitedEarly) {
+        final detail = stderrBuf.toString().trim();
+        throw Exception(
+          detail.isNotEmpty
+              ? detail.split('\n').last
+              : '核心启动失败 (exitCode=$earlyExitCode)，开启虚拟网卡需以管理员身份运行',
+        );
+      }
 
       _emitState(CoreConnectionState.connected);
       _startStatsPolling(clashApiPort, clashApiSecret);

@@ -487,12 +487,8 @@ class AppController extends ChangeNotifier {
   ///    完美支持 Hysteria v1 / Hysteria 2 / TUIC / FlowTLS (h3/udp) 等 UDP/QUIC 协议；
   /// 2) 仅对纯 TCP 类协议在核心不可用时回退 Socket TCP 握手，避免 UDP 协议误报超时。
   Future<int> testNodeLatency(ProxyNode node) async {
-    final probeCfg = SingBoxConfigGenerator.generate(
-      node: node,
-      settings: _snapshot.settings,
-      enableTunInbound: false,
-    );
-    final realMs = await _core.urlTest(probeCfg, timeoutMs: 5000);
+    final probeCfg = SingBoxConfigGenerator.generateForUrlTest(node: node);
+    final realMs = await _core.urlTest(probeCfg, timeoutMs: 8000);
     if (realMs > 0) {
       _updateLatencyInMemory(node.id, realMs);
       return realMs;
@@ -528,9 +524,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// 批量测速指定节点列表（控制并发度为 6，避免瞬间打满移动端 socket 句柄）。
+  /// 批量测速指定节点列表（桌面端控制并发度为 2，防止多进程同时争抢 Windows 防火墙锁导致假超时）。
   Future<void> testNodesLatency(List<ProxyNode> targetNodes) async {
-    const batchSize = 6;
+    final batchSize = PlatformCapabilities.isDesktop ? 2 : 4;
     for (var i = 0; i < targetNodes.length; i += batchSize) {
       final end = (i + batchSize < targetNodes.length)
           ? i + batchSize
