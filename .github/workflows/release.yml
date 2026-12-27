@@ -204,12 +204,23 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build LkzBox Windows
+      - name: Build LkzBox Windows (Admin UAC + Inno Setup Installer)
         shell: pwsh
         working-directory: LkzBox
         run: |
           flutter create . --platforms=windows --org com.lkzbox --project-name lkzbox
           Copy-Item assets/icons/app_icon.ico windows/runner/resources/app_icon.ico -Force
+          # 注入 UAC requireAdministrator 清单，确保双击启动 lkzbox.exe 时即具备管理员权限，
+          # 彻底解决 FlowTLS tcptls (WinDivert 驱动) 与 TUN 虚拟网卡提示权限不足的问题。
+          $manifestPath = "windows/runner/runner.exe.manifest"
+          if (Test-Path $manifestPath) {
+            $m = Get-Content -Raw $manifestPath
+            if ($m -notmatch 'requestedExecutionLevel') {
+              $trustInfo = '  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false" /></requestedPrivileges></security></trustInfo>'
+              $m = $m -replace '</assembly>', "$trustInfo`n</assembly>"
+              Set-Content -Path $manifestPath -Value $m -Encoding UTF8
+            }
+          }
           flutter pub get
           flutter build windows --release
           Copy-Item core-go/bin/lkzbox-core-windows-amd64.exe build/windows/x64/runner/Release/lkzbox-core.exe
@@ -217,6 +228,18 @@ jobs:
           $ver = "${{ github.ref_name }}" -replace '^v', ''
           if (-not $ver -or $ver -eq "main") { $ver = (Get-Content VERSION).Trim() }
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/LkzBox-$ver-windows-amd64.zip" -Force
+          # 使用 windows-latest 预装 Inno Setup 6 编译管理员权限安装包 (.exe)
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DMyAppVersion=$ver" scripts/windows/lkzbox_setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          Get-ChildItem dist | Format-Table Name,Length -AutoSize
       - uses: actions/upload-artifact@v4
         with:
           name: LkzBox-windows

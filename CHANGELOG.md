@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 15:40 (北京时间) — 2.2.7
+
+### Android 14 模拟器 502 彻底闭环 + Windows 管理员安装包 (`-setup.exe`) + 日志清理 ANSI 乱码
+
+- **Android `no available network interface` (HTTP 502) 终极闭环**（`core-go/libbox/platform_bridge.go`）：
+  - 在 `androidPlatformWrapper.Initialize` 保存 `networkManager`，并在 `androidNoopInterfaceMonitor.Start()` 时主动调用 `networkManager.UpdateInterfaces()` 并回调已注册监听器，确保 `sing-box 1.14` 的 `networkInterfaces` 原子缓存立即可用，彻底打通所有出站拨号（Hy1/Hy2/FlowTLS/AnyTLS）；
+- **Windows 正式管理员安装程序 (`LkzBox-2.2.7-windows-amd64-setup.exe`)**（`scripts/windows/lkzbox_setup.iss`、`.github/workflows/release.yml`）：
+  - 使用 Inno Setup 6 自动打包带管理员权限的安装包（`PrivilegesRequired=admin`，覆盖升级自动结束旧进程，桌面与开始菜单快捷方式），同时保留 `.zip` 便携包；
+  - 向 `lkzbox.exe` 内嵌 UAC `<requestedExecutionLevel level="requireAdministrator" />` 清单，彻底解决双击启动后 `flowtls tcptls` (WinDivert 驱动) 与 TUN 虚拟网卡提示权限不足的问题；
+- **运行日志美化**（`lib/app/app_controller.dart`）：自动剥离内核输出中的 ANSI 颜色转义序列（如 `[31m` / `[0m`）。
+
 ## 2026-12-27 15:26 (北京时间) — 2.2.6
 
 ### Android 14 模拟器真机实测终极根治：解决 `no available network interface` (HTTP 502) 与实时流量统计

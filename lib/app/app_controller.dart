@@ -142,12 +142,15 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  static final RegExp _ansiEscapeRe = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
+
   void _appendLog(String line) {
-    if (line.trim().isEmpty) return;
+    final cleaned = line.replaceAll(_ansiEscapeRe, '').trim();
+    if (cleaned.isEmpty) return;
     if (_logs.length >= _maxLogs) {
       _logs.removeFirst();
     }
-    _logs.addLast(line);
+    _logs.addLast(cleaned);
     notifyListeners();
   }
 

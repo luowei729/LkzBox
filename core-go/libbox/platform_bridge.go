@@ -28,12 +28,14 @@ type AndroidPlatformBridge interface {
 }
 
 type androidPlatformWrapper struct {
-	bridge AndroidPlatformBridge
+	bridge         AndroidPlatformBridge
+	networkManager adapter.NetworkManager
 }
 
 var _ adapter.PlatformInterface = (*androidPlatformWrapper)(nil)
 
 func (w *androidPlatformWrapper) Initialize(networkManager adapter.NetworkManager) error {
+	w.networkManager = networkManager
 	return nil
 }
 
@@ -109,26 +111,44 @@ func resolveAndroidInterface(bridge AndroidPlatformBridge) adapter.NetworkInterf
 
 // androidNoopInterfaceMonitor 在 Android 11+ SELinux 沙箱中接管 DefaultInterfaceMonitor：
 // 避免 sing-box 回退到原生 Linux netlink (RTM_GETLINK/RTM_GETROUTE) 触发 permission denied，
-// 同时向 sing-box 提供有效的物理默认接口以通过 DefaultDialer 接口检查；
-// 实际出站防回环由 UsePlatformAutoDetectInterfaceControl -> VpnService.protect(fd) 完成。
+// 同时在 Start() 时主动触发 networkManager.UpdateInterfaces() 与回调，
+// 让 sing-box 1.14 的 networkInterfaces 缓存立即可用，彻底根治 "no available network interface" (502)。
 type androidNoopInterfaceMonitor struct {
-	bridge       AndroidPlatformBridge
+	wrapper      *androidPlatformWrapper
+	callbacks    list.List[tun.DefaultInterfaceUpdateCallback]
 	myInterfaces []string
 }
 
-func (m *androidNoopInterfaceMonitor) Start() error { return nil }
+func (m *androidNoopInterfaceMonitor) Start() error {
+	// 关键：主动触发 NetworkManager.UpdateInterfaces() 填充 networkInterfaces 原子缓存
+	if m.wrapper != nil && m.wrapper.networkManager != nil {
+		_ = m.wrapper.networkManager.UpdateInterfaces()
+	}
+	iface := m.DefaultInterface()
+	for elem := m.callbacks.Front(); elem != nil; elem = elem.Next() {
+		elem.Value(iface, 0)
+	}
+	return nil
+}
 func (m *androidNoopInterfaceMonitor) Close() error { return nil }
 func (m *androidNoopInterfaceMonitor) DefaultInterface() *control.Interface {
-	ni := resolveAndroidInterface(m.bridge)
+	var bridge AndroidPlatformBridge
+	if m.wrapper != nil {
+		bridge = m.wrapper.bridge
+	}
+	ni := resolveAndroidInterface(bridge)
 	iface := ni.Interface
 	return &iface
 }
 func (m *androidNoopInterfaceMonitor) OverrideAndroidVPN() bool { return false }
 func (m *androidNoopInterfaceMonitor) AndroidVPNEnabled() bool  { return true }
 func (m *androidNoopInterfaceMonitor) RegisterCallback(cb tun.DefaultInterfaceUpdateCallback) *list.Element[tun.DefaultInterfaceUpdateCallback] {
-	return nil
+	return m.callbacks.PushBack(cb)
 }
 func (m *androidNoopInterfaceMonitor) UnregisterCallback(element *list.Element[tun.DefaultInterfaceUpdateCallback]) {
+	if element != nil {
+		m.callbacks.Remove(element)
+	}
 }
 func (m *androidNoopInterfaceMonitor) RegisterMyInterface(interfaceName string) {
 	m.myInterfaces = append(m.myInterfaces, interfaceName)
@@ -137,7 +157,7 @@ func (m *androidNoopInterfaceMonitor) MyInterfaces() []string { return m.myInter
 
 func (w *androidPlatformWrapper) UsePlatformDefaultInterfaceMonitor() bool { return w.bridge != nil }
 func (w *androidPlatformWrapper) CreateDefaultInterfaceMonitor(logger logger.Logger) tun.DefaultInterfaceMonitor {
-	return &androidNoopInterfaceMonitor{bridge: w.bridge}
+	return &androidNoopInterfaceMonitor{wrapper: w}
 }
 func (w *androidPlatformWrapper) UsePlatformNetworkInterfaces() bool { return w.bridge != nil }
 func (w *androidPlatformWrapper) NetworkInterfaces() ([]adapter.NetworkInterface, error) {
