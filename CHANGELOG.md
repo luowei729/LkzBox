@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-27 15:54 (北京时间) — 2.2.8
+
+### 正式版定型：全平台动态版本号永远同步 + Windows 仅输出管理员 `.exe` 安装包 + Android 14 模拟器 204 实测通过
+
+- **Android 14 模拟器全链路实测通过**：
+  - 真实经由 `LkzBox` Android VPN 核心访问 `http://www.gstatic.com/generate_204` 返回 **`HTTP 204`（193ms）**，出口 IP 成功切换为代理节点，主页实时显示上下行流量与内存占用，原生 VPN 日志实时推送至运行日志页；
+- **全平台版本号永远与 Release 一致**（`lib/core/updater/update_service.dart`、`.github/workflows/release.yml`）：
+  - `UpdateService.currentVersion` 改为 `String.fromEnvironment('LKZBOX_VERSION')`，CI 四端统一通过 `--dart-define=LKZBOX_VERSION=$VER` 注入，彻底解决安装新版仍显示老版本号的问题；
+- **Windows 仅输出正式管理员安装程序 `.exe`**（`.github/workflows/release.yml`）：
+  - 移除免安装便携 `.zip`，直接输出 `LkzBox-2.2.8-windows-amd64-setup.exe`（安装与启动均自动以管理员权限运行，FlowTLS `tcptls` WinDivert + TUN 虚拟网卡开箱即通）。
+
 ## 2026-12-27 15:40 (北京时间) — 2.2.7
 
 ### Android 14 模拟器 502 彻底闭环 + Windows 管理员安装包 (`-setup.exe`) + 日志清理 ANSI 乱码
