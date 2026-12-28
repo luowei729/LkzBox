@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 09:18 (北京时间) — 2.2.23
+
+### 根治 Windows 切换系统代理/TUN 残留冲突与自动重连死循环、解耦 HTTP 开关、修复 Android 后台黑屏
+
+- **Windows 任意切换「系统代理 / TUN」零冲突**（`lib/core/adapter/core_adapter.dart`、`lib/app/app_controller.dart`）：
+  - 引入 `_processGen` 进程代数隔离，屏蔽已停止旧进程的延迟退出回调；
+  - `DesktopCoreAdapter.stop()` 真正 `await proc.exitCode`（超时自动按 PID `taskkill /F /PID /T` 兜底）并等待 250ms 让 Windows Wintun 内核彻底卸载 `lkzbox0`，彻底消灭 `bind: 127.0.0.1:2081` 端口占用与 `configure tun interface: Cannot create a file when that file already exists` 报错；
+  - 主动切换开关/重启核心前取消 `_reconnectTimer` 并置 `_userInitiatedStop = true`，彻底消除切换开关误触发「3 秒自动重连」连环撞车；
+- **解耦「HTTP 入站」开关**（`lib/app/app_controller.dart`）：开启系统代理时不再强行修改设置页的「HTTP 入站」开关（内部自动在 `127.0.0.1` 按需提供本地通道，用户可自由关闭「HTTP 入站」）；
+- **修复 Android / 鸿蒙切后台后再打开偶发黑屏**（`android/app/src/main/AndroidManifest.xml`）：显式设置 `io.flutter.embedding.android.EnableImpeller=false` 切回稳定的 Skia 渲染后端，消除后台恢复时 EGL Surface 丢失黑屏。
+
 ## 2026-12-27 18:52 (北京时间) — 2.2.21
 
 ### 1:1 复用原 AeroBox Android 自适应矢量图标并修复全平台桌面图标裁切缺角

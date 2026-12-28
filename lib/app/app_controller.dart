@@ -199,10 +199,7 @@ class AppController extends ChangeNotifier {
         !_snapshot.settings.systemProxyEnabled &&
         !_snapshot.settings.tunModeEnabled) {
       await updateSettings(
-        _snapshot.settings.copyWith(
-          systemProxyEnabled: true,
-          httpInboundEnabled: true,
-        ),
+        _snapshot.settings.copyWith(systemProxyEnabled: true),
         autoReload: false,
       );
     }
@@ -275,12 +272,8 @@ class AppController extends ChangeNotifier {
     _coreOpInFlight = true;
     try {
       final prev = _snapshot.settings;
-      final needHttpReload = enabled && !prev.httpInboundEnabled && isConnected;
       await updateSettings(
-        prev.copyWith(
-          systemProxyEnabled: enabled,
-          httpInboundEnabled: enabled ? true : prev.httpInboundEnabled,
-        ),
+        prev.copyWith(systemProxyEnabled: enabled),
         autoReload: false,
       );
 
@@ -290,8 +283,9 @@ class AppController extends ChangeNotifier {
           await updateSettings(prev, autoReload: false);
           return '请先在「订阅管理」中添加或导入至少一个节点';
         }
-        if (!isConnected || needHttpReload) {
-          if (isConnected) await _core.stop();
+        if (!isConnected) {
+          _reconnectTimer?.cancel();
+          _userInitiatedStop = false;
           final err = await _startCoreWithCurrentSettings(node);
           if (err != null) {
             // 启动失败自动回滚系统代理开关，避免脏状态影响后续操作
@@ -300,6 +294,7 @@ class AppController extends ChangeNotifier {
             return err;
           }
         } else {
+          // 核心已运行（config_generator 已始终在 127.0.0.1 提供内部 http-in），直接启用系统代理无需重启核心！
           await SystemProxyService.enable(
             httpPort: _snapshot.settings.httpInboundPort,
             socksPort: _snapshot.settings.socksInboundPort,
@@ -309,6 +304,7 @@ class AppController extends ChangeNotifier {
         await SystemProxyService.disable();
         // 若虚拟网卡也关闭，则一并停止核心；若虚拟网卡开着，无需重启核心直接保持 TUN 运行
         if (!_snapshot.settings.tunModeEnabled && isConnected) {
+          _reconnectTimer?.cancel();
           _userInitiatedStop = true;
           await _core.stop();
         }
@@ -345,7 +341,10 @@ class AppController extends ChangeNotifier {
           await updateSettings(prev, autoReload: false);
           return '请先在「订阅管理」中添加或导入至少一个节点';
         }
+        _reconnectTimer?.cancel();
+        _userInitiatedStop = true;
         if (wasConnected) await _core.stop();
+        _userInitiatedStop = false;
         final err = await _startCoreWithCurrentSettings(node);
         if (err != null) {
           // 开启 TUN 失败（常见为未以管理员运行），立即回滚 TUN 开关，
@@ -358,11 +357,13 @@ class AppController extends ChangeNotifier {
         }
       } else {
         if (wasConnected) {
+          _reconnectTimer?.cancel();
+          _userInitiatedStop = true;
           await _core.stop();
           if (_snapshot.settings.systemProxyEnabled && selectedNode != null) {
+            _userInitiatedStop = false;
             await _startCoreWithCurrentSettings(selectedNode!);
           } else {
-            _userInitiatedStop = true;
             await SystemProxyService.disable();
           }
         }
@@ -381,7 +382,10 @@ class AppController extends ChangeNotifier {
       final node = selectedNode;
       if (node == null) return '请先选择节点';
       _appendLog('[LkzBox] 正在重启核心...');
+      _reconnectTimer?.cancel();
+      _userInitiatedStop = true;
       await _core.stop();
+      _userInitiatedStop = false;
       return await _startCoreWithCurrentSettings(node);
     } finally {
       _coreOpInFlight = false;

@@ -132,6 +132,7 @@ abstract class CoreAdapter {
 /// 桌面端核心适配器（Windows / macOS / Linux）。
 class DesktopCoreAdapter implements CoreAdapter {
   Process? _process;
+  int _processGen = 0;
   Timer? _statsTimer;
   CoreConnectionState _state = CoreConnectionState.disconnected;
 
@@ -192,23 +193,26 @@ class DesktopCoreAdapter implements CoreAdapter {
       _logCtrl.add('[LkzBox] 启动核心: $coreBin run -c ${cfgFile.path}');
 
       final proc = await Process.start(coreBin, ['run', '-c', cfgFile.path]);
+      final myGen = ++_processGen;
       _process = proc;
       final stderrBuf = StringBuffer();
       var exitedEarly = false;
       var earlyExitCode = 0;
 
       proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-        _logCtrl.add(line);
+        if (myGen == _processGen) _logCtrl.add(line);
       });
       proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         stderrBuf.writeln(line);
         // sing-box 默认将 INFO/WARN/ERROR 均写往 stderr，原样透传不再硬加 [ERR] 前缀
-        _logCtrl.add(line);
+        if (myGen == _processGen) _logCtrl.add(line);
       });
 
       proc.exitCode.then((code) {
         exitedEarly = true;
         earlyExitCode = code;
+        // 关键：仅当退出的确实是当前最新一代进程时才修改状态，彻底防止旧进程延迟退出误伤新核心并触发自动重连死循环
+        if (myGen != _processGen) return;
         _logCtrl.add('[LkzBox] 核心进程已退出 (exitCode=$code)');
         _statsTimer?.cancel();
         _process = null;
@@ -290,10 +294,35 @@ class DesktopCoreAdapter implements CoreAdapter {
   Future<void> stop() async {
     _statsTimer?.cancel();
     _statsTimer = null;
-    if (_process != null) {
+    // 递增代数，立即屏蔽旧进程的异步 exitCode/stdout/stderr 回调
+    _processGen++;
+    final proc = _process;
+    _process = null;
+    if (proc != null) {
       _emitState(CoreConnectionState.disconnecting);
-      _process!.kill(ProcessSignal.sigterm);
-      _process = null;
+      proc.kill(ProcessSignal.sigterm);
+      try {
+        await proc.exitCode.timeout(const Duration(milliseconds: 1800));
+      } catch (_) {
+        // Windows 上 SIGTERM 偶发不退出导致 2081 端口与 Wintun lkzbox0 网卡残留：强制精确按 PID 结束进程树
+        if (Platform.isWindows) {
+          try {
+            await Process.run(
+              'taskkill',
+              ['/F', '/PID', proc.pid.toString(), '/T'],
+            ).timeout(const Duration(seconds: 2));
+          } catch (_) {}
+        } else {
+          proc.kill(ProcessSignal.sigkill);
+        }
+        try {
+          await proc.exitCode.timeout(const Duration(milliseconds: 800));
+        } catch (_) {}
+      }
+      // 留出 250ms 给 Windows Wintun 内核驱动彻底卸载 lkzbox0 虚拟网卡，避免重启时报 file already exists
+      if (Platform.isWindows) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
     }
     _emitState(CoreConnectionState.disconnected);
     _statsCtrl.add(const CoreRuntimeStats());

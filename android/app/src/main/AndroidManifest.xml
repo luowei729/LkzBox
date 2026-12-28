@@ -71,6 +71,11 @@
             </intent-filter>
         </service>
 
+        <!-- 显式关闭 Impeller 切回稳定 Skia 后端，彻底根治 Android / 鸿蒙切后台后再打开偶发黑屏 -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
