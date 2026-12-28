@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 12:27 (北京时间) — 2.2.34
+
+### 「网络检测」新增公网 IP 归属地（国旗 + 国家/城市）显示
+
+- **`lib/app/app_controller.dart` & `lib/features/home/home_screen.dart`**：
+  - 参考 Clash Verge / FlClash / Hiddify 双栈 GeoIP 方案：优先请求 `https://api.ip.sb/geoip`（自动回退 `ipwho.is` 与 `api64.ipify.org`），同时支持 IPv4 与 IPv6-only 节点；
+  - 内置常见国家/地区 ISO2 国旗 + 中文名映射，在主页「网络检测」卡片标题右侧紧凑展示真实出口 IP 归属地（如 `🇸🇬 新加坡`、`🇭🇰 香港`），不增加卡片高度。
+
 ## 2026-12-28 12:24 (北京时间) — 2.2.33
 
 ### 对齐 SFA / FlClash / v2rayNG 最佳实践，彻底解决 IPv6 节点下 X.com / Google Play 等站点打不开

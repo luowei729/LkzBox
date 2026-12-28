@@ -227,14 +227,37 @@ class HomeScreen extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Text(
-                                    LkzStrings.t(context, '网络检测', '網路檢測', 'Network Check'),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(
-                                          color: scheme.onSurfaceVariant,
+                                  Row(
+                                    children: [
+                                      Text(
+                                        LkzStrings.t(context, '网络检测', '網路檢測', 'Network Check'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      if (!controller.checkingIp &&
+                                          controller.publicIpLocation.isNotEmpty) ...[
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            controller.publicIpLocation,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.end,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: scheme.primary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
                                         ),
+                                      ],
+                                    ],
                                   ),
                                   const SizedBox(height: 6),
                                   Text(

@@ -31,6 +31,7 @@ class AppController extends ChangeNotifier {
   CoreConnectionState _connectionState = CoreConnectionState.disconnected;
   CoreRuntimeStats _stats = const CoreRuntimeStats();
   String _publicIp = '点击检测';
+  String _publicIpLocation = '';
   bool _checkingIp = false;
   bool _checkingUpdate = false;
   ReleaseInfo? _availableRelease;
@@ -60,6 +61,7 @@ class AppController extends ChangeNotifier {
   CoreConnectionState get connectionState => _connectionState;
   CoreRuntimeStats get stats => _stats;
   String get publicIp => _publicIp;
+  String get publicIpLocation => _publicIpLocation;
   bool get checkingIp => _checkingIp;
   bool get checkingUpdate => _checkingUpdate;
   ReleaseInfo? get availableRelease => _availableRelease;
@@ -785,10 +787,57 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 检测当前公网出口 IP（对应主页左下「网络检测」卡片）：
+  /// 常见国家/地区 ISO2 代码映射中文名与国旗（离线零延迟，无须本地 GeoIP 数据库）。
+  static const Map<String, String> _countryLabels = {
+    'HK': '🇭🇰 香港',
+    'TW': '🇹🇼 台湾',
+    'MO': '🇲🇴 澳门',
+    'CN': '🇨🇳 中国',
+    'SG': '🇸🇬 新加坡',
+    'JP': '🇯🇵 日本',
+    'KR': '🇰🇷 韩国',
+    'US': '🇺🇸 美国',
+    'GB': '🇬🇧 英国',
+    'DE': '🇩🇪 德国',
+    'FR': '🇫🇷 法国',
+    'NL': '🇳🇱 荷兰',
+    'CA': '🇨🇦 加拿大',
+    'AU': '🇦🇺 澳大利亚',
+    'IN': '🇮🇳 印度',
+    'RU': '🇷🇺 俄罗斯',
+    'TR': '🇹🇷 土耳其',
+    'MY': '🇲🇾 马来西亚',
+    'TH': '🇹🇭 泰国',
+    'VN': '🇻🇳 越南',
+    'PH': '🇵🇭 菲律宾',
+    'ID': '🇮🇩 印尼',
+    'BR': '🇧🇷 巴西',
+    'CH': '🇨🇭 瑞士',
+    'SE': '🇸🇪 瑞典',
+    'IE': '🇮🇪 爱尔兰',
+    'IT': '🇮🇹 意大利',
+    'ES': '🇪🇸 西班牙',
+    'PL': '🇵🇱 波兰',
+  };
+
+  static String _formatGeoLocation(String countryCode, String country, String city) {
+    final code = countryCode.trim().toUpperCase();
+    final mapped = _countryLabels[code];
+    final base = mapped ?? (country.trim().isNotEmpty ? country.trim() : code);
+    final c = city.trim();
+    if (base.isEmpty) return c;
+    if (c.isEmpty ||
+        c.toLowerCase() == country.trim().toLowerCase() ||
+        base.contains(c)) {
+      return base;
+    }
+    return '$base · $c';
+  }
+
+  /// 检测当前公网出口 IP 与归属地（对应主页左下「网络检测」卡片）：
   /// - Android / 鸿蒙已连接时经由专用内部回环探测入站 127.0.0.1:19091（不依赖用户是否开启 2081 HTTP 入站）；
   /// - 桌面端已连接且开启系统代理或 HTTP 入站时走 127.0.0.1:httpInboundPort，纯 TUN 时直连自动走 TUN；
-  /// - 探测地址优先使用支持 IPv4/IPv6 双栈的 api64.ipify.org（兼容纯 IPv6 节点），失败回退 ifconfig.me/ip。
+  /// - 参考 Clash Verge / FlClash / Hiddify 多源双栈策略：优先 api.ip.sb/geoip，回退 ipwho.is 与 api64.ipify.org。
   Future<void> detectPublicIp() async {
     if (_checkingIp) return;
     _checkingIp = true;
@@ -810,36 +859,39 @@ class AppController extends ChangeNotifier {
         ioClient.findProxy = (_) => 'DIRECT';
       }
 
-      String? detected;
+      String? detectedIp;
+      String detectedLoc = '';
       for (final url in const [
+        'https://api.ip.sb/geoip',
+        'https://ipwho.is/?lang=zh-CN',
         'https://api64.ipify.org?format=json',
-        'https://ifconfig.me/ip',
       ]) {
         try {
           final req = await ioClient
               .getUrl(Uri.parse(url))
               .timeout(const Duration(seconds: 7));
-          req.headers.set('User-Agent', 'curl/8.0');
+          req.headers.set('User-Agent', 'LkzBox/${UpdateService.currentVersion}');
           final resp = await req.close().timeout(const Duration(seconds: 7));
           final body = (await resp.transform(utf8.decoder).join()).trim();
-          if (resp.statusCode == 200 && body.isNotEmpty) {
-            if (body.startsWith('{')) {
-              final map = jsonDecode(body) as Map<String, dynamic>;
-              final ip = (map['ip'] ?? '').toString().trim();
-              if (ip.isNotEmpty) {
-                detected = ip;
-                break;
-              }
-            } else if (body.length <= 64) {
-              detected = body;
+          if (resp.statusCode == 200 && body.startsWith('{')) {
+            final map = jsonDecode(body) as Map<String, dynamic>;
+            final ip = (map['ip'] ?? '').toString().trim();
+            if (ip.isNotEmpty) {
+              detectedIp = ip;
+              final cc = (map['country_code'] ?? '').toString();
+              final country = (map['country'] ?? '').toString();
+              final city = (map['city'] ?? '').toString();
+              detectedLoc = _formatGeoLocation(cc, country, city);
               break;
             }
           }
         } catch (_) {}
       }
-      _publicIp = detected ?? '网络不可达';
+      _publicIp = detectedIp ?? '网络不可达';
+      _publicIpLocation = detectedIp != null ? detectedLoc : '';
     } catch (_) {
       _publicIp = '网络不可达';
+      _publicIpLocation = '';
     } finally {
       ioClient?.close(force: true);
       _checkingIp = false;
