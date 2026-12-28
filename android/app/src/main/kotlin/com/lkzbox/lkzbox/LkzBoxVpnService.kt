@@ -110,21 +110,22 @@ class LkzBoxVpnService : VpnService() {
             runCatching { startForegroundCompat() }
                 .onFailure { Log.w(TAG, "startForegroundCompat warning", it) }
 
-            // Android / 鸿蒙 TUN MTU 统一为 1280（RFC 8200 IPv6 最小保证值，与 FlowTLS 1200 内层载荷对齐，
-            // 彻底避免 x.com / Cloudflare 等 TLS 1.3 大 ClientHello 包在 IPv6 路径上分片黑洞卡死）
+            // 1. TUN MTU 对齐 RFC 8200 IPv6 最小保证值 1280，防大包黑洞；
+            // 2. VPN DNS 使用 TUN 私有虚拟网关 172.19.0.2 / fdfe:dcba:9876::2（对齐 SFA / FlClash / v2rayNG 最佳实践），
+            //    避免 Android/鸿蒙/Chrome 识别公网 1.1.1.1 后绕过 UDP 53 升级 DoT/DoH 导致 DNS 异常。
             val builder = Builder()
                 .setSession("LkzBox")
                 .setMtu(1280)
                 .addAddress("172.19.0.1", 30)
                 .addRoute("0.0.0.0", 0)
-                .addDnsServer("1.1.1.1")
+                .addDnsServer("172.19.0.2")
 
-            // 若配置启用了 IPv6，同步为 Android TUN 添加 IPv6 地址、默认路由与 IPv6 DNS
+            // 若配置启用了 IPv6，同步为 Android TUN 添加 IPv6 地址、默认路由与私有 IPv6 虚拟 DNS
             if (configJson.contains("fdfe:dcba:9876::1")) {
                 runCatching {
                     builder.addAddress("fdfe:dcba:9876::1", 126)
                     builder.addRoute("::", 0)
-                    builder.addDnsServer("2606:4700:4700::1111")
+                    builder.addDnsServer("fdfe:dcba:9876::2")
                 }
             }
 

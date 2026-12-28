@@ -182,8 +182,9 @@ class SingBoxConfigGenerator {
     ];
 
     // 4) 路由规则（严格对应主页三段式切换 + 自定义直连/代理/拦截域名规则）
-    // 必须首条开启 sniff 并同时按 port=53 与 protocol=dns 劫持 DNS，
-    // 否则手机端（Android / HarmonyOS）走 TUN 发往 1.1.1.1:53 的 DNS 查询无法被劫持，导致网页打不开！
+    // - 必须首条开启 sniff 并同时按 port=53 与 protocol=dns 劫持 DNS；
+    // - 拒绝 QUIC / UDP 443（SFA/FlClash/v2rayNG 行业标准做法），让 X.com / Google Play / Chrome
+    //   0ms 平滑回落到 TCP HTTP/2，彻底消除 FlowTLS 内层 UDP 不分片与双层 QUIC 导致的页面卡死。
     final routeRules = <Map<String, dynamic>>[
       {'action': 'sniff'},
       {
@@ -191,6 +192,12 @@ class SingBoxConfigGenerator {
         'action': 'hijack-dns',
       },
       {'protocol': 'dns', 'action': 'hijack-dns'},
+      {'protocol': 'quic', 'action': 'reject'},
+      {
+        'network': 'udp',
+        'port': [443],
+        'action': 'reject',
+      },
       {
         'ip_cidr': ['224.0.0.0/3', 'ff00::/8'],
         'action': 'reject',
@@ -263,6 +270,7 @@ class SingBoxConfigGenerator {
             ? 'direct-dns'
             : 'remote-dns',
         'strategy': settings.ipv6Enabled ? 'prefer_ipv4' : 'ipv4_only',
+        'independent_cache': true,
       },
       'inbounds': inbounds,
       'outbounds': [
@@ -271,7 +279,11 @@ class SingBoxConfigGenerator {
       ],
       'route': {
         'auto_detect_interface': true,
-        'default_domain_resolver': 'direct-dns',
+        // 节点自身域名解析始终允许双栈（prefer_ipv4），即使关闭「IPv6 支持」也能无障碍连接 IPv6 节点
+        'default_domain_resolver': {
+          'server': 'direct-dns',
+          'strategy': 'prefer_ipv4',
+        },
         'rules': routeRules,
         'final': finalOutbound,
       },

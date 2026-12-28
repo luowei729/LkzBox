@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 12:24 (北京时间) — 2.2.33
+
+### 对齐 SFA / FlClash / v2rayNG 最佳实践，彻底解决 IPv6 节点下 X.com / Google Play 等站点打不开
+
+- **VPN 虚拟 DNS 私有化**（`android/.../LkzBoxVpnService.kt`）：
+  - 将 Android VPN DNS 从公网 `1.1.1.1` / `2606:4700:4700::1111` 改为 TUN 私有网关 **`172.19.0.2`** / **`fdfe:dcba:9876::2`**，彻底防止 Android/鸿蒙系统与 Chrome/Google Play 自动升级 DoT (853) / DoH (443) 绕过 UDP 53 劫持；
+- **拦截 QUIC / UDP 443 强制 0ms 回落 TCP HTTP/2**（`lib/core/config/config_generator.dart`）：
+  - 路由规则新增 `protocol: quic -> reject` 与 `udp:443 -> reject`，让 X.com、Google Play、Chrome 瞬间回落至 TCP HTTP/2，彻底消除 FlowTLS UDP 不分片与双层 QUIC 导致的页面卡死；
+- **解耦「连 IPv6 节点」与「隧道内目标网站 IPv6」**（`lib/core/config/config_generator.dart`）：
+  - `route.default_domain_resolver` 独立配置 `strategy: prefer_ipv4`（即使关闭设置里的「IPv6 支持」，也能正常连接任何 IPv6 节点，同时隧道内稳走 IPv4 避开 VPS IPv6 出站封锁），并开启 `dns.independent_cache = true`。
+
 ## 2026-12-28 12:00 (北京时间) — 2.2.32
 
 ### 紧急根治 Android / 鸿蒙启动报 `open cache.db: read-only file system`
