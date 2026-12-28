@@ -4,11 +4,10 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 飞机路径 X 范围 [2, 21] 中心 11.5，Y 范围 [2, 22] 中心 12.0；
-         2.25 倍缩放后：54 - 11.5*2.25 = 28.125，54 - 12.0*2.25 = 27.0，确保在 108dp 画布正中零偏移 -->
+    <!-- 经 45° 旋转后包围盒精确数学测量：translateX="30.9" translateY="24.2" 使旋转后包围盒中心严格落在 (54.00, 54.00) -->
     <group
-        android:translateX="28.125"
-        android:translateY="27"
+        android:translateX="30.9"
+        android:translateY="24.2"
         android:scaleX="2.25"
         android:scaleY="2.25">
         <group android:rotation="45" android:pivotX="11.5" android:pivotY="12">

@@ -87,10 +87,10 @@ def inside_rounded_rect(nx, ny, radius=0.22, bound=0.98):
 
 def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0, corner_radius=0.22):
     """2x2 超采样抗锯齿渲染 RGBA 像素缓冲，并按飞机几何包围盒精确自动居中。"""
-    # 先在细网格上采样飞机包围盒，计算精确中心偏移量，彻底消除 45° 斜向飞机的视觉偏心
+    # 先在 256 级细网格上采样飞机包围盒，计算精确中心偏移量，彻底消除 45° 斜向飞机的视觉偏心
     min_x, max_x = 1.0, -1.0
     min_y, max_y = 1.0, -1.0
-    steps = 120
+    steps = 256
     for j in range(steps):
         ny = (j + 0.5) / steps * 2.0 - 1.0
         for i in range(steps):
