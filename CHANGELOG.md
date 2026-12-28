@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 10:10 (北京时间) — 2.2.28
+
+### 根治 Android / 鸿蒙 7 左划返回退出后再打开黑屏
+
+- **`lib/main.dart` & `android/.../MainActivity.kt`**：
+  - 移动端根界面 `_MainShell` 接入 `PopScope` 拦截系统左划/返回键：在设置页左划先回到主页；在主页左划调用原生 `moveTaskToBack(true)` 平滑退回后台保活，不再销毁 `MainActivity` 与 `FlutterEngine`；
+  - 叠加 `RenderMode.texture`（`FlutterTextureView`）+ `EnableImpeller=false` + `WidgetsBindingObserver.scheduleFrame()`，无论是左划退出还是切多任务后台，再次点图标均 0ms 秒恢复且多任务预览不黑屏。
+
 ## 2026-12-28 10:08 (北京时间) — 2.2.27
 
 ### 根治鸿蒙 7 / Android 切后台黑屏与多任务卡片纯黑、优化 Windows 默认窗口一屏完整适配

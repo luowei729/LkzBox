@@ -233,6 +233,7 @@ class _MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<_MainShell> {
+  static const _coreChannel = MethodChannel('com.lkzbox/core');
   int _selectedIndex = 0;
 
   @override
@@ -244,7 +245,22 @@ class _MainShellState extends State<_MainShell> {
       SettingsScreen(controller: widget.controller),
     ];
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    final isMobile = !_isDesktopOS;
+    return PopScope(
+      // 移动端根页面拦截系统返回/左划退出：非主页先切回主页，主页则平滑退入后台保活，
+      // 避免销毁 MainActivity/FlutterEngine 导致再次打开黑屏。
+      canPop: !isMobile,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || !isMobile) return;
+        if (_selectedIndex != 0) {
+          setState(() => _selectedIndex = 0);
+          return;
+        }
+        try {
+          await _coreChannel.invokeMethod('moveToBackground');
+        } catch (_) {}
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: Colors.transparent,
@@ -329,6 +345,7 @@ class _MainShellState extends State<_MainShell> {
           );
         },
       ),
+    ),
     );
   }
 }

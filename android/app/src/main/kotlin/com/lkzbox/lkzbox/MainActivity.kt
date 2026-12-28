@@ -85,6 +85,12 @@ class MainActivity : FlutterActivity() {
                     "isVpnRunning" -> {
                         result.success(LkzBoxVpnService.isRunning)
                     }
+                    "moveToBackground" -> {
+                        // 主页左划/按返回键时平滑退回后台保活，不销毁 Activity 与 FlutterEngine，
+                        // 彻底根治鸿蒙/Android 左划退出后再点图标打开黑屏与重载卡顿。
+                        moveTaskToBack(true)
+                        result.success(null)
+                    }
                     "urlTest" -> {
                         val config = call.argument<String>("config").orEmpty()
                         val testUrl = call.argument<String>("url") ?: "http://www.gstatic.com/generate_204"
