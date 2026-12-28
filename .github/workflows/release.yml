@@ -257,8 +257,8 @@ jobs:
 
   build-macos:
     needs: build-desktop-core
-    # 使用 Apple Silicon 主力池 macos-14（macos-15-intel 免费池极度稀缺，经常排队超时被取消）
-    runs-on: macos-14
+    # 必须使用 macos-latest（GitHub Actions 会随时间退役固定旧版本标签如 macos-14 / macos-15-intel，导致 runner 配置不被支持）
+    runs-on: macos-latest
     continue-on-error: true
     timeout-minutes: 30
     steps:

@@ -1,5 +1,11 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 09:34 (北京时间) — 2.2.26
+
+### 根治 macOS CI 构建 1 秒被取消（旧版 runner 镜像已退役）
+
+- **`.github/workflows/release.yml`**：通过 GitHub Check Run Annotations 定位到 `macos-15-intel` 与 `macos-14` 均已因官方镜像退役返回 `The configuration '...' is not supported` 导致秒级 `cancelled`；统一改为官方永久指向最新受支持 Apple Silicon 节点的 **`runs-on: macos-latest`**。
+
 ## 2026-12-28 09:26 (北京时间) — 2.2.25
 
 ### 修复 macOS CI 排队取消无法产出 DMG 与 App Sandbox 拦截子进程问题
