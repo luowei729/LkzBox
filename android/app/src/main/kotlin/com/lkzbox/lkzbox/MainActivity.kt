@@ -73,6 +73,9 @@ class MainActivity : FlutterActivity() {
                         startService(intent)
                         result.success(null)
                     }
+                    "isVpnRunning" -> {
+                        result.success(LkzBoxVpnService.isRunning)
+                    }
                     "urlTest" -> {
                         val config = call.argument<String>("config").orEmpty()
                         val testUrl = call.argument<String>("url") ?: "http://www.gstatic.com/generate_204"
@@ -299,6 +302,12 @@ class MainActivity : FlutterActivity() {
             Log.i(TAG, message)
             mainHandler.post {
                 runCatching { coreChannel?.invokeMethod("onLog", message) }
+            }
+        }
+
+        fun emitState(state: String) {
+            mainHandler.post {
+                runCatching { coreChannel?.invokeMethod("onStateChanged", state) }
             }
         }
     }

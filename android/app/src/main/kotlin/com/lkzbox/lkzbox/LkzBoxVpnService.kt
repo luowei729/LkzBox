@@ -34,8 +34,11 @@ class LkzBoxVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopVpn()
-                stopSelf()
+                // 统一排入单线程 coreExecutor 串行停止，避免与正在启动中的 startVpn 发生竞态
+                coreExecutor.execute {
+                    stopVpn()
+                    stopSelf()
+                }
             }
             ACTION_START -> {
                 val configJson = intent.getStringExtra(EXTRA_CONFIG).orEmpty()
@@ -101,38 +104,47 @@ class LkzBoxVpnService : VpnService() {
         perAppEnabled: Boolean,
         perAppPackages: List<String>
     ) {
-        stopVpn()
-        runCatching { startForegroundCompat() }
-            .onFailure { Log.w(TAG, "startForegroundCompat warning", it) }
+        // 统一放进单线程 coreExecutor 串行执行停旧->建TUN->启核，彻底消除快速切节点/启停的线程竞争
+        coreExecutor.execute {
+            stopVpn()
+            runCatching { startForegroundCompat() }
+                .onFailure { Log.w(TAG, "startForegroundCompat warning", it) }
 
-        val builder = Builder()
-            .setSession("LkzBox")
-            .setMtu(1400)
-            .addAddress("172.19.0.1", 30)
-            .addRoute("0.0.0.0", 0)
-            .addDnsServer("1.1.1.1")
+            val builder = Builder()
+                .setSession("LkzBox")
+                .setMtu(1400)
+                .addAddress("172.19.0.1", 30)
+                .addRoute("0.0.0.0", 0)
+                .addDnsServer("1.1.1.1")
 
-        if (perAppEnabled && perAppPackages.isNotEmpty()) {
-            for (pkg in perAppPackages) {
-                if (pkg != packageName) {
-                    runCatching { builder.addAllowedApplication(pkg) }
+            // 若配置启用了 IPv6，同步为 Android TUN 添加 IPv6 地址与默认路由
+            if (configJson.contains("fdfe:dcba:9876::1")) {
+                runCatching {
+                    builder.addAddress("fdfe:dcba:9876::1", 126)
+                    builder.addRoute("::", 0)
                 }
             }
-        } else {
-            runCatching { builder.addDisallowedApplication(packageName) }
-        }
 
-        val pfd = builder.establish() ?: run {
-            val err = "VpnService.Builder.establish() 返回空，请检查系统 VPN 权限或是否与其他 VPN 冲突"
-            MainActivity.emitLog("[VPN][ERR] $err")
-            notifyStartResult(err)
-            stopSelf()
-            return
-        }
-        tunInterface = pfd
-        MainActivity.emitLog("[VPN] 系统 TUN 通道已建立 fd=${pfd.fd}，正在初始化 FlowTLS sing-box 核心...")
+            if (perAppEnabled && perAppPackages.isNotEmpty()) {
+                for (pkg in perAppPackages) {
+                    if (pkg != packageName) {
+                        runCatching { builder.addAllowedApplication(pkg) }
+                    }
+                }
+            } else {
+                runCatching { builder.addDisallowedApplication(packageName) }
+            }
 
-        coreExecutor.execute {
+            val pfd = builder.establish() ?: run {
+                val err = "VpnService.Builder.establish() 返回空，请检查系统 VPN 权限或是否与其他 VPN 冲突"
+                MainActivity.emitLog("[VPN][ERR] $err")
+                notifyStartResult(err)
+                stopSelf()
+                return@execute
+            }
+            tunInterface = pfd
+            MainActivity.emitLog("[VPN] 系统 TUN 通道已建立 fd=${pfd.fd}，正在初始化 FlowTLS sing-box 核心...")
+
             try {
                 val libboxClazz = Class.forName("com.lkzbox.core.libbox.Libbox")
                 val bridgeIf = Class.forName("com.lkzbox.core.libbox.AndroidPlatformBridge")
@@ -165,7 +177,9 @@ class LkzBoxVpnService : VpnService() {
                 )
                 startWithPlatform.invoke(svc, configJson, bridgeProxy)
                 libboxService = svc
+                isRunning = true
                 MainActivity.emitLog("[VPN] FlowTLS sing-box 核心启动成功 (TUN fd=${pfd.fd})")
+                MainActivity.emitState("connected")
                 notifyStartResult(null)
             } catch (t: Throwable) {
                 val real = (t as? InvocationTargetException)?.targetException ?: t
@@ -179,7 +193,9 @@ class LkzBoxVpnService : VpnService() {
         }
     }
 
+    @Synchronized
     private fun stopVpn() {
+        isRunning = false
         val svc = libboxService
         libboxService = null
         if (svc != null) {
@@ -196,6 +212,15 @@ class LkzBoxVpnService : VpnService() {
                 stopForeground(true)
             }
         }
+    }
+
+    override fun onRevoke() {
+        // 用户在系统设置或通知栏手动断开 VPN 时，立即释放核心并同步通知 Flutter UI
+        MainActivity.emitLog("[VPN] 系统已撤销 VPN 连接，正在停止核心")
+        stopVpn()
+        MainActivity.emitState("disconnected")
+        stopSelf()
+        super.onRevoke()
     }
 
     /**
@@ -239,6 +264,9 @@ class LkzBoxVpnService : VpnService() {
         const val EXTRA_CONFIG = "config_json"
         const val EXTRA_PER_APP_ENABLED = "per_app_enabled"
         const val EXTRA_PER_APP_PACKAGES = "per_app_packages"
+
+        @Volatile
+        var isRunning: Boolean = false
 
         @Volatile
         private var startLatch: CountDownLatch? = null

@@ -19,18 +19,18 @@ class LogScreen extends StatefulWidget {
 class _LogScreenState extends State<LogScreen> {
   final ScrollController _scrollCtrl = ScrollController();
   bool _followLatest = true;
-  int _lastLogCount = 0;
+  int _lastLogSeq = 0;
 
   @override
   void initState() {
     super.initState();
-    _lastLogCount = widget.controller.logs.length;
+    _lastLogSeq = widget.controller.logSequence;
     widget.controller.addListener(_onLogsChanged);
   }
 
   void _onLogsChanged() {
-    final len = widget.controller.logs.length;
-    if (_followLatest && len != _lastLogCount && _scrollCtrl.hasClients) {
+    final seq = widget.controller.logSequence;
+    if (_followLatest && seq != _lastLogSeq && _scrollCtrl.hasClients) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
           _scrollCtrl.animateTo(
@@ -41,7 +41,7 @@ class _LogScreenState extends State<LogScreen> {
         }
       });
     }
-    _lastLogCount = len;
+    _lastLogSeq = seq;
   }
 
   @override

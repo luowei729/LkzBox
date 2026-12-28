@@ -196,7 +196,7 @@ class AppSettings {
       themeMode: AppThemePreference.fromString(map['themeMode']?.toString()),
       localeCode: (map['localeCode'] ?? 'system').toString(),
       remoteDns: (map['remoteDns'] ?? 'https://1.1.1.1/dns-query').toString(),
-      directDns: (map['directDns'] ?? 'https://223.5.5.5/dns-query').toString(),
+      directDns: (map['directDns'] ?? 'udp://223.5.5.5').toString(),
       socksInboundEnabled: map['socksInboundEnabled'] == true,
       socksInboundPort: (map['socksInboundPort'] as num?)?.toInt() ?? 2080,
       httpInboundEnabled: map['httpInboundEnabled'] == true,

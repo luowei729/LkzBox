@@ -325,9 +325,13 @@ class HomeScreen extends StatelessWidget {
           initialChildSize: 0.65,
           maxChildSize: 0.9,
           builder: (_, scrollCtrl) {
-            final nodes = controller.nodes;
-            final currentId = controller.selectedNode?.id;
-            return Column(
+            // 监听 controller 变化，确保在底部弹窗内点击「全部测速」或单节点测速时实时刷新毫秒数
+            return ListenableBuilder(
+              listenable: controller,
+              builder: (_, __) {
+                final nodes = controller.nodes;
+                final currentId = controller.selectedNode?.id;
+                return Column(
               children: [
                 const SizedBox(height: 12),
                 Container(
@@ -476,6 +480,8 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
               ],
+            );
+              },
             );
           },
         );

@@ -66,11 +66,12 @@ class AppDataSnapshot {
   }
 }
 
-/// 本地原子持久化仓库。
+/// 本地原子持久化仓库（带串行写队列，防止高频切换开关并发 rename .tmp 冲突）。
 class AppStore {
   AppStore({this.overrideFile});
 
   final File? overrideFile;
+  Future<void> _writeQueue = Future<void>.value();
 
   Future<File?> _resolveFile() async {
     if (overrideFile != null) return overrideFile!;
@@ -97,14 +98,18 @@ class AppStore {
     }
   }
 
-  Future<void> save(AppDataSnapshot snapshot) async {
-    final file = await _resolveFile();
-    if (file == null) return;
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    final encoded = const JsonEncoder.withIndent('  ').convert(snapshot.toJson());
-    await tmp.writeAsString(encoded, flush: true);
-    await tmp.rename(file.path);
+  Future<void> save(AppDataSnapshot snapshot) {
+    _writeQueue = _writeQueue.then((_) async {
+      final file = await _resolveFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      final tmp = File('${file.path}.tmp');
+      final encoded =
+          const JsonEncoder.withIndent('  ').convert(snapshot.toJson());
+      await tmp.writeAsString(encoded, flush: true);
+      await tmp.rename(file.path);
+    }).catchError((_) {});
+    return _writeQueue;
   }
 
   /// 导出备份 JSON 字符串（兼容合并恢复）。

@@ -1,5 +1,25 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 09:24 (北京时间) — 2.2.24
+
+### 全平台深度代码审查与 12 项隐藏 Bug 彻底修复
+
+- **Windows 核心生命周期与开关稳定性**（`lib/core/adapter/core_adapter.dart`、`lib/core/system/system_proxy_service.dart`、`lib/core/storage/app_store.dart`）：
+  - `DesktopCoreAdapter.start()` 新增 `tasklist` 20ms 秒级预检 + 实机验证过的 PowerShell 精准清理孤儿 `lkzbox-core.exe`（仅匹配 `runtime_config.json`，不误杀测速进程），并将盲等 500ms 改为真实监听 `lkzbox-core ... started` 信号（最长 3.5s）；
+  - `SystemProxyService` 全部外部命令（Windows `reg`/`powershell`、macOS `networksetup`、Linux `gsettings`）补齐 4s 超时保护，杜绝开关互斥锁死锁；
+  - `AppStore.save()` 引入串行写队列 `_writeQueue`，消除高频切换开关并发写 `.tmp` 的 rename 竞态；
+- **彻底解耦「HTTP 入站」与「系统代理」**（`lib/core/config/config_generator.dart`、`lib/app/app_controller.dart`、`lib/features/settings/settings_screen.dart`）：
+  - 纯 TUN 模式或移动端关闭「HTTP 入站」时真正不再监听 2081 端口；桌面端在纯 TUN 下打开「系统代理」时自动平滑补开 `http-in`；
+  - `AppController` 新增 `_reloadPending` 队列，杜绝并发操作期间修改路由/DNS 时热重载丢单；
+- **Android / 鸿蒙 VPN 生命周期与状态同步**（`android/.../LkzBoxVpnService.kt`、`MainActivity.kt`、`lib/core/adapter/core_adapter.dart`、`lib/app/app_controller.dart`）：
+  - `ACTION_START` / `ACTION_STOP` 统一排入单线程 `coreExecutor` 串行执行，消除快速启停线程竞争；补齐 `onRevoke()` 同步断开 UI、按需启用 IPv6 TUN 路由；
+  - 新增 `isVpnRunning` / `syncRunningState()`，App 切后台被回收重开后自动同步「已连接」状态并恢复实时流量与内存轮询；
+- **全平台 UI 细节与内存泄漏修复**（`home_screen.dart`、`log_screen.dart`、`desktop_title_bar.dart`、`settings_screen.dart`、`subscription_screen.dart`、`app_settings.dart`）：
+  - 主页底部「选择节点」弹窗加 `ListenableBuilder`，弹窗内点测速实时刷新延迟；
+  - 日志页改用单调递增 `logSequence`，修复满 500 条后自动回顶跟随失效；
+  - 桌面标题栏关闭按钮统一走 `windowManager.close()` -> `onWindowClose()` 校验托盘存活；
+  - 全部弹窗 `TextEditingController` 延迟 300ms 安全释放，消除内存泄漏；统一 `directDns` 默认值为 `udp://223.5.5.5`。
+
 ## 2026-12-28 09:18 (北京时间) — 2.2.23
 
 ### 根治 Windows 切换系统代理/TUN 残留冲突与自动重连死循环、解耦 HTTP 开关、修复 Android 后台黑屏

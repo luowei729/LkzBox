@@ -38,9 +38,11 @@ class AppController extends ChangeNotifier {
   Color? _dynamicSeedColor;
   bool _userInitiatedStop = false;
   bool _coreOpInFlight = false;
+  bool _reloadPending = false;
   int _reconnectAttempts = 0;
   Timer? _reconnectTimer;
   int _delayTestEpoch = 0;
+  int _logSequence = 0;
   final Set<String> _pendingDelayNodeIds = <String>{};
 
   final ListQueue<String> _logs = ListQueue<String>();
@@ -64,6 +66,7 @@ class AppController extends ChangeNotifier {
   Color? get dynamicSeedColor => _dynamicSeedColor;
   bool get supportsDynamicColor => _dynamicSeedColor != null;
   List<String> get logs => _logs.toList(growable: false);
+  int get logSequence => _logSequence;
 
   bool get isConnected => _connectionState == CoreConnectionState.connected;
   bool get isBusy =>
@@ -130,12 +133,20 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     });
     _logSub = _core.logStream.listen(_appendLog);
+    // 同步底层平台已在后台运行的 VPN 状态（例如 Android 前台服务保活后重新打开 App）
+    final alreadyRunning = await _core.syncRunningState();
+    if (alreadyRunning) {
+      _connectionState = CoreConnectionState.connected;
+      _appendLog('[LkzBox] 检测到后台 VPN 核心运行中，已自动同步连接状态');
+    }
     _appendLog(
       '[LkzBox] 初始化完成 · 核心版本 ${UpdateService.coreVersion} · 节点数 ${_snapshot.nodes.length}',
     );
     notifyListeners();
 
-    if (_snapshot.settings.autoConnectOnBoot && selectedNode != null) {
+    if (!alreadyRunning &&
+        _snapshot.settings.autoConnectOnBoot &&
+        selectedNode != null) {
       unawaited(toggleConnection());
     }
     if (_snapshot.settings.autoCheckUpdate) {
@@ -152,6 +163,7 @@ class AppController extends ChangeNotifier {
       _logs.removeFirst();
     }
     _logs.addLast(cleaned);
+    _logSequence++;
     notifyListeners();
   }
 
@@ -174,6 +186,17 @@ class AppController extends ChangeNotifier {
       return await _toggleConnectionLocked();
     } finally {
       _coreOpInFlight = false;
+      _flushPendingReloadIfNeeded();
+    }
+  }
+
+  /// 若上一次核心操作期间有配置变更请求了热重载，在锁释放后自动补执行一次，防止配置丢单。
+  void _flushPendingReloadIfNeeded() {
+    if (_reloadPending && isConnected && !_coreOpInFlight) {
+      _reloadPending = false;
+      unawaited(restartCore());
+    } else {
+      _reloadPending = false;
     }
   }
 
@@ -283,7 +306,7 @@ class AppController extends ChangeNotifier {
           await updateSettings(prev, autoReload: false);
           return '请先在「订阅管理」中添加或导入至少一个节点';
         }
-        if (!isConnected) {
+          if (!isConnected) {
           _reconnectTimer?.cancel();
           _userInitiatedStop = false;
           final err = await _startCoreWithCurrentSettings(node);
@@ -293,8 +316,23 @@ class AppController extends ChangeNotifier {
             await updateSettings(prev, autoReload: false);
             return err;
           }
+        } else if (!prev.httpInboundEnabled) {
+          // 之前纯 TUN 模式下未开启 HTTP 入站，现开启系统代理需重启核心补开 http-in 端口
+          _reconnectTimer?.cancel();
+          _userInitiatedStop = true;
+          await _core.stop();
+          _userInitiatedStop = false;
+          final err = await _startCoreWithCurrentSettings(node);
+          if (err != null) {
+            await SystemProxyService.disable();
+            await updateSettings(prev, autoReload: false);
+            if (prev.tunModeEnabled) {
+              await _startCoreWithCurrentSettings(node);
+            }
+            return err;
+          }
         } else {
-          // 核心已运行（config_generator 已始终在 127.0.0.1 提供内部 http-in），直接启用系统代理无需重启核心！
+          // 核心已运行且 HTTP 入站已监听，直接启用系统代理无需重启核心
           await SystemProxyService.enable(
             httpPort: _snapshot.settings.httpInboundPort,
             socksPort: _snapshot.settings.socksInboundPort,
@@ -312,6 +350,7 @@ class AppController extends ChangeNotifier {
       return null;
     } finally {
       _coreOpInFlight = false;
+      _flushPendingReloadIfNeeded();
     }
   }
 
@@ -371,12 +410,16 @@ class AppController extends ChangeNotifier {
       return null;
     } finally {
       _coreOpInFlight = false;
+      _flushPendingReloadIfNeeded();
     }
   }
 
   /// 重启核心（供托盘右键「重启核心」及配置热重载调用）。
   Future<String?> restartCore() async {
-    if (_coreOpInFlight) return null;
+    if (_coreOpInFlight) {
+      _reloadPending = true;
+      return null;
+    }
     _coreOpInFlight = true;
     try {
       final node = selectedNode;
@@ -389,6 +432,7 @@ class AppController extends ChangeNotifier {
       return await _startCoreWithCurrentSettings(node);
     } finally {
       _coreOpInFlight = false;
+      _flushPendingReloadIfNeeded();
     }
   }
 
@@ -747,7 +791,11 @@ class AppController extends ChangeNotifier {
     HttpClient? ioClient;
     try {
       ioClient = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-      if (isConnected) {
+      final useLocalHttpProxy = isConnected &&
+          (_snapshot.settings.httpInboundEnabled ||
+              (PlatformCapabilities.isDesktop &&
+                  _snapshot.settings.systemProxyEnabled));
+      if (useLocalHttpProxy) {
         final port = _snapshot.settings.httpInboundPort;
         ioClient.findProxy = (_) => 'PROXY 127.0.0.1:$port';
       } else {

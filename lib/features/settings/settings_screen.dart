@@ -138,7 +138,9 @@ class SettingsScreen extends StatelessWidget {
                   _SettingSwitchCard(
                     icon: Icons.http_rounded,
                     title: 'HTTP 入站',
-                    subtitle: '端口 ${s.httpInboundPort}（点击文字区域可修改端口）',
+                    subtitle: PlatformCapabilities.isDesktop
+                        ? '端口 ${s.httpInboundPort}（纯 TUN 可关闭；开系统代理时自动启用）'
+                        : '端口 ${s.httpInboundPort}（点击文字区域可修改端口）',
                     value: s.httpInboundEnabled,
                     onTapBody: () => _showPortDialog(
                       context,
@@ -356,7 +358,9 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(milliseconds: 300), portCtrl.dispose);
+    });
   }
 
   void _showThemeDialog(BuildContext context, AppSettings s) {
@@ -434,7 +438,9 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(milliseconds: 300), mirrorCtrl.dispose);
+    });
   }
 
   void _showDnsDialog(BuildContext context, AppSettings s) {
@@ -508,7 +514,12 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(milliseconds: 300), () {
+        remoteCtrl.dispose();
+        directCtrl.dispose();
+      });
+    });
   }
 
   void _showBackupDialog(BuildContext context) {
@@ -545,8 +556,9 @@ class SettingsScreen extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () async {
+              final raw = importCtrl.text;
               try {
-                await controller.importBackupJson(importCtrl.text);
+                await controller.importBackupJson(raw);
                 if (ctx.mounted) {
                   Navigator.pop(ctx);
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -565,7 +577,9 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(milliseconds: 300), importCtrl.dispose);
+    });
   }
 
   void _showLicenseDialog(BuildContext context) {

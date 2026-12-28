@@ -342,16 +342,15 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             onPressed: () async {
               final url = urlCtrl.text.trim();
               if (url.isEmpty) return;
-              final subName = nameCtrl.text.trim().isEmpty
-                  ? '新订阅'
-                  : nameCtrl.text.trim();
+              final rawName = nameCtrl.text;
+              final subName = rawName.trim().isEmpty ? '新订阅' : rawName.trim();
               Navigator.pop(ctx);
               if (mounted) {
                 setState(() => _busyHint = '正在拉取订阅「$subName」...');
               }
               try {
                 final count = await controller.addOrRefreshSubscription(
-                  name: nameCtrl.text,
+                  name: rawName,
                   url: url,
                   existingGroupId: existing?.id,
                 );
@@ -376,7 +375,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(milliseconds: 300), () {
+        nameCtrl.dispose();
+        urlCtrl.dispose();
+      });
+    });
   }
 
   void _showImportTextDialog(BuildContext context) {
@@ -400,7 +404,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           ),
           FilledButton(
             onPressed: () async {
-              final count = await controller.importRawText(textCtrl.text);
+              final raw = textCtrl.text;
+              final count = await controller.importRawText(raw);
               if (ctx.mounted) {
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -414,7 +419,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(milliseconds: 300), textCtrl.dispose);
+    });
   }
 }
 

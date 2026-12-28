@@ -120,6 +120,13 @@ abstract class CoreAdapter {
     void Function(String tag, int latencyMs)? onResult,
   });
 
+  /// 查询底层平台核心是否已在后台运行（如 Android 前台 VPN 保活后重开 App），
+  /// 若在运行则同步内部状态并恢复流量统计轮询。
+  Future<bool> syncRunningState({
+    int clashApiPort = 19090,
+    String clashApiSecret = 'lkzbox-local',
+  });
+
   /// 获取系统已安装应用列表（桌面端返回空列表）。
   Future<List<InstalledAppInfo>> getInstalledApps();
 
@@ -172,6 +179,34 @@ class DesktopCoreAdapter implements CoreAdapter {
     return exeName;
   }
 
+  /// Windows 兜底清理异常崩溃/升级残留的孤儿 lkzbox-core.exe run 进程：
+  /// 1) 先用 tasklist 20ms 秒级预检是否存在 lkzbox-core.exe，无残留时直接跳过避免 PowerShell 冷启耗时；
+  /// 2) 仅匹配命令行含 runtime_config.json 的进程，绝不误杀测速进程。
+  Future<void> _cleanupOrphanRunProcessWindows() async {
+    if (!Platform.isWindows) return;
+    try {
+      final probe = await Process.run(
+        'tasklist',
+        ['/FI', 'IMAGENAME eq lkzbox-core.exe', '/NH'],
+      ).timeout(const Duration(seconds: 2));
+      if (!probe.stdout.toString().toLowerCase().contains('lkzbox-core.exe')) {
+        return;
+      }
+      await Process.run(
+        'powershell',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          "Get-CimInstance Win32_Process | Where-Object { \$_.Name -eq 'lkzbox-core.exe' -and \$_.CommandLine -like '*runtime_config.json*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }",
+        ],
+      ).timeout(const Duration(seconds: 3));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    } catch (_) {}
+  }
+
   @override
   Future<void> start(
     String configJson, {
@@ -181,6 +216,7 @@ class DesktopCoreAdapter implements CoreAdapter {
     List<String> perAppPackages = const [],
   }) async {
     await stop();
+    await _cleanupOrphanRunProcessWindows();
     _emitState(CoreConnectionState.connecting);
 
     try {
@@ -196,11 +232,17 @@ class DesktopCoreAdapter implements CoreAdapter {
       final myGen = ++_processGen;
       _process = proc;
       final stderrBuf = StringBuffer();
+      final readyCompleter = Completer<void>();
       var exitedEarly = false;
       var earlyExitCode = 0;
 
       proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
-        if (myGen == _processGen) _logCtrl.add(line);
+        if (myGen == _processGen) {
+          _logCtrl.add(line);
+          if (line.contains('lkzbox-core') && line.contains('started') && !readyCompleter.isCompleted) {
+            readyCompleter.complete();
+          }
+        }
       });
       proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         stderrBuf.writeln(line);
@@ -211,6 +253,9 @@ class DesktopCoreAdapter implements CoreAdapter {
       proc.exitCode.then((code) {
         exitedEarly = true;
         earlyExitCode = code;
+        if (!readyCompleter.isCompleted) {
+          readyCompleter.complete();
+        }
         // 关键：仅当退出的确实是当前最新一代进程时才修改状态，彻底防止旧进程延迟退出误伤新核心并触发自动重连死循环
         if (myGen != _processGen) return;
         _logCtrl.add('[LkzBox] 核心进程已退出 (exitCode=$code)');
@@ -221,8 +266,11 @@ class DesktopCoreAdapter implements CoreAdapter {
         }
       });
 
-      // 等待 500ms 确认核心未因权限不足(如非管理员开 TUN / WinDivert)或端口冲突秒退
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+      // 真实等待核心打印 "lkzbox-core ... started"（最多 3.5 秒）或提前退出，
+      // 彻底解决慢启动（如 TUN 耗时 1.2s）在旧 500ms 窗口后才报错导致误判“已连接”的问题。
+      try {
+        await readyCompleter.future.timeout(const Duration(milliseconds: 3500));
+      } catch (_) {}
       if (exitedEarly) {
         final detail = stderrBuf.toString().trim();
         final lower = detail.toLowerCase();
@@ -446,6 +494,13 @@ class DesktopCoreAdapter implements CoreAdapter {
   }
 
   @override
+  Future<bool> syncRunningState({
+    int clashApiPort = 19090,
+    String clashApiSecret = 'lkzbox-local',
+  }) async =>
+      _state == CoreConnectionState.connected;
+
+  @override
   Future<List<InstalledAppInfo>> getInstalledApps() async => const [];
 
   @override
@@ -662,6 +717,24 @@ class PlatformChannelCoreAdapter implements CoreAdapter {
       }
     }
     return results;
+  }
+
+  @override
+  Future<bool> syncRunningState({
+    int clashApiPort = 19090,
+    String clashApiSecret = 'lkzbox-local',
+  }) async {
+    try {
+      final running = await _channel.invokeMethod<bool>('isVpnRunning') ?? false;
+      if (running) {
+        _state = CoreConnectionState.connected;
+        _stateCtrl.add(_state);
+        _startStatsPolling(clashApiPort, clashApiSecret);
+      }
+      return running;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

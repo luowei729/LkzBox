@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../core/system/desktop_tray_service.dart';
-
 /// 桌面端（Windows / Linux / macOS）自定义暗夜沉浸无边框标题栏：
 /// 彻底替代 Windows 默认刺眼的白色原生标题栏，与 LkzBox 暗夜蓝灰主题无缝融合。
 class DesktopTitleBar extends StatefulWidget {
@@ -89,7 +87,8 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
               icon: Icons.close_rounded,
               tooltip: '最小化到托盘',
               isClose: true,
-              onTap: () => DesktopTrayService.hideToTray(),
+              // 统一走 windowManager.close() -> onWindowClose()，确保隐藏同时校验托盘存活
+              onTap: () => windowManager.close(),
             ),
           ],
         ],

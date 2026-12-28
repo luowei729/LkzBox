@@ -67,6 +67,13 @@ class _FakeCoreAdapter implements CoreAdapter {
   }
 
   @override
+  Future<bool> syncRunningState({
+    int clashApiPort = 19090,
+    String clashApiSecret = 'lkzbox-local',
+  }) async =>
+      false;
+
+  @override
   Future<List<InstalledAppInfo>> getInstalledApps() async => const [];
 
   @override
