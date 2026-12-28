@@ -72,8 +72,8 @@ Future<void> main() async {
   if (_isDesktopOS) {
     await windowManager.ensureInitialized();
     const windowOptions = WindowOptions(
-      size: Size(940, 680),
-      minimumSize: Size(420, 620),
+      size: Size(940, 740),
+      minimumSize: Size(420, 660),
       center: true,
       backgroundColor: LkzTheme.darkBackground,
       titleBarStyle: TitleBarStyle.hidden,
@@ -107,7 +107,8 @@ class LkzBoxApp extends StatefulWidget {
   State<LkzBoxApp> createState() => _LkzBoxAppState();
 }
 
-class _LkzBoxAppState extends State<LkzBoxApp> with WindowListener {
+class _LkzBoxAppState extends State<LkzBoxApp>
+    with WindowListener, WidgetsBindingObserver {
   late final AppController _controller;
   late final bool _ownsController;
   DesktopTrayService? _trayService;
@@ -115,12 +116,21 @@ class _LkzBoxAppState extends State<LkzBoxApp> with WindowListener {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? AppController();
     _controller.init();
     if (_ownsController && DesktopTrayService.isSupported) {
       windowManager.addListener(this);
       _trayService = DesktopTrayService(_controller)..init();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android / 鸿蒙从后台切回前台时强制触发一帧重绘，配合 TextureView 彻底杜绝恢复黑屏
+    if (state == AppLifecycleState.resumed) {
+      WidgetsBinding.instance.scheduleFrame();
     }
   }
 
@@ -145,6 +155,7 @@ class _LkzBoxAppState extends State<LkzBoxApp> with WindowListener {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_ownsController && DesktopTrayService.isSupported) {
       windowManager.removeListener(this);
     }

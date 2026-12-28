@@ -1,5 +1,16 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 10:08 (北京时间) — 2.2.27
+
+### 根治鸿蒙 7 / Android 切后台黑屏与多任务卡片纯黑、优化 Windows 默认窗口一屏完整适配
+
+- **根治鸿蒙 7 / Android 切后台黑屏**（`android/.../MainActivity.kt`、`lib/main.dart`）：
+  - 在 `MainActivity` 覆写 `getRenderMode() = RenderMode.texture`（改用 `FlutterTextureView` 替代默认 `SurfaceView`），融入正常 View 渲染层级，彻底解决鸿蒙兼容层切后台销毁独立 Surface 导致的多任务卡片纯黑与切回前台黑屏问题；
+  - `_LkzBoxAppState` 混入 `WidgetsBindingObserver`，在 `AppLifecycleState.resumed` 恢复前台时强制 `scheduleFrame()` 重绘首帧；
+- **修复 Windows 默认打开窗口底部功能被遮挡**（`lib/main.dart`、`lib/features/home/home_screen.dart`）：
+  - 桌面端默认窗口尺寸由 `940x680` 调整为 `940x740`（最小高度 `660`）；
+  - 桌面端主页大圆按钮顶部留白由 `56px` 收紧为 `22px`、底部留白 `16px`，确保默认打开即可一屏完整显示从大圆飞机到最底部「网络检测 / 内存占用」的全部内容，零裁切遮挡。
+
 ## 2026-12-28 09:34 (北京时间) — 2.2.26
 
 ### 根治 macOS CI 构建 1 秒被取消（旧版 runner 镜像已退役）

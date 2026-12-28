@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.lang.reflect.InvocationTargetException
@@ -29,6 +30,14 @@ class MainActivity : FlutterActivity() {
     private var pendingPerAppPackages: ArrayList<String> = arrayListOf()
     private var pendingResult: MethodChannel.Result? = null
     private val ioExecutor = Executors.newCachedThreadPool()
+
+    /**
+     * 关键：显式使用 RenderMode.texture (FlutterTextureView) 替代默认 SurfaceView。
+     * 在 HarmonyOS (鸿蒙兼容层) 与部分 Android 定制 ROM 上，独立硬件叠加层 SurfaceView
+     * 在切入后台后会被系统销毁底图，导致多任务卡片纯黑、切回前台偶发无法重建 Surface 触发黑屏；
+     * 改用 TextureView 融入普通 View 层级，后台快照清晰且恢复前台永不黑屏。
+     */
+    override fun getRenderMode(): RenderMode = RenderMode.texture
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 关键：在 super.onCreate 之前开启 Edge-to-Edge 沉浸，确保底部手势条与顶部状态栏完全透明融入主题背景

@@ -42,11 +42,11 @@ class HomeScreen extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        // ── 上方大圆连接按钮区域（增加顶部留白，1:1 对齐原 AeroBox 中部偏上视觉重心） ──
+                        // ── 上方大圆连接按钮区域（桌面端紧凑留白确保默认窗口一屏完整展示不遮挡底部卡片） ──
                         Padding(
                           padding: EdgeInsets.only(
-                            top: PlatformCapabilities.isDesktop ? 56 : 96,
-                            bottom: 24,
+                            top: PlatformCapabilities.isDesktop ? 22 : 96,
+                            bottom: PlatformCapabilities.isDesktop ? 16 : 24,
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
