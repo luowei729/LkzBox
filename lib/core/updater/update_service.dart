@@ -33,7 +33,7 @@ class UpdateService {
   /// 确保全平台（Android/Win/macOS/Linux）显示与自动更新比较始终与 git tag 逐字节一致。
   static const String currentVersion = String.fromEnvironment(
     'LKZBOX_VERSION',
-    defaultValue: '2.2.31',
+    defaultValue: '2.2.32',
   );
   static const String coreVersion = '1.14.4-rev.53';
 

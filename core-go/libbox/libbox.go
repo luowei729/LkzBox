@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -109,6 +111,19 @@ func (s *Service) StartWithPlatform(configJSON string, bridge AndroidPlatformBri
 	if bridge != nil {
 		ctx = service.ContextWith[adapter.PlatformInterface](ctx, &androidPlatformWrapper{bridge: bridge})
 		platformLogWriter = &androidLogWriter{bridge: bridge}
+		// 关键：sing-box box.go 在 PlatformLogWriter != nil 时会强制启用 cache-file（默认相对路径 "cache.db"），
+		// 而 Android / 鸿蒙默认工作目录为只读根目录 "/"，必须将 cache.db 定向至 App 可写 filesDir！
+		workDir := strings.TrimSpace(bridge.WorkingDir())
+		if workDir == "" {
+			workDir = os.TempDir()
+		}
+		if options.Experimental == nil {
+			options.Experimental = &option.ExperimentalOptions{}
+		}
+		options.Experimental.CacheFile = &option.CacheFileOptions{
+			Enabled: true,
+			Path:    filepath.Join(workDir, "cache.db"),
+		}
 	}
 
 	instance, err := box.New(box.Options{

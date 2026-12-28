@@ -21,12 +21,14 @@ import (
 // 1. OpenTunFD: 由 Kotlin VpnService.Builder.establish() 创建 TUN 后返回其 fd；
 // 2. ProtectFD: 回调 VpnService.protect(fd)，确保所有出站 socket（含 FlowTLS h3/udp、Hy1、Hy2）绕过 TUN 防回环；
 // 3. DefaultInterfaceInfo: 由 Kotlin ConnectivityManager 返回当前物理网卡 "name|index|mtu|isWifi|cidrs"；
-// 4. WriteLog: 将 sing-box 内核每一条运行/DNS/错误日志实时推送至 Android 运行日志页。
+// 4. WriteLog: 将 sing-box 内核每一条运行/DNS/错误日志实时推送至 Android 运行日志页；
+// 5. WorkingDir: 返回 Android App 专属可写目录（filesDir），供 sing-box cache.db 安全落盘防只读根目录报错。
 type AndroidPlatformBridge interface {
 	OpenTunFD() int32
 	ProtectFD(fd int32) bool
 	DefaultInterfaceInfo() string
 	WriteLog(message string)
+	WorkingDir() string
 }
 
 // androidLogWriter 实现 sing-box log.PlatformWriter，将进程内 libbox 的完整内核日志回传至 Flutter UI。

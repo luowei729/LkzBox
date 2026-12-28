@@ -171,6 +171,7 @@ class LkzBoxVpnService : VpnService() {
                             }
                             null
                         }
+                        "workingDir" -> filesDir.absolutePath
                         // 关键：gomobile Seq.incRef 会对 Java 接口代理调用 hashCode/equals/toString，
                         // 若返回 null 会触发基本类型拆箱 NullPointerException 导致 VPN 核心启动瞬间崩溃！
                         "hashCode" -> System.identityHashCode(proxy)

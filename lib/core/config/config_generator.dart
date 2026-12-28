@@ -276,6 +276,9 @@ class SingBoxConfigGenerator {
         'final': finalOutbound,
       },
       'experimental': {
+        'cache_file': {
+          'enabled': false,
+        },
         'clash_api': {
           'external_controller': '127.0.0.1:$clashApiPort',
           'secret': clashApiSecret,

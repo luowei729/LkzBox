@@ -1,5 +1,14 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 12:00 (北京时间) — 2.2.32
+
+### 紧急根治 Android / 鸿蒙启动报 `open cache.db: read-only file system`
+
+- **根因**：`sing-box/box.go` 在 `PlatformLogWriter != nil` 时会强制启用 `cache-file`（默认路径 `"cache.db"`），而 Android / 鸿蒙默认工作目录为只读根目录 `/`；
+- **修复**（`core-go/libbox/platform_bridge.go`、`libbox.go`、`LkzBoxVpnService.kt`）：
+  - `AndroidPlatformBridge` 新增 `WorkingDir()` 返回 App 专属可写目录 `filesDir.absolutePath`；
+  - `StartWithPlatform` 自动将 `cache_file.path` 定向至 `<filesDir>/cache.db`，彻底解决只读文件系统报错并保证完整内核日志实时透传。
+
 ## 2026-12-28 11:44 (北京时间) — 2.2.31
 
 ### 补齐 Android / 鸿蒙完整 sing-box 内核日志透传、修复 IPv6 节点网络检测不可达与大包站点 MTU
