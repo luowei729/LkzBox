@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
+	sblog "github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
@@ -104,13 +105,16 @@ func (s *Service) StartWithPlatform(configJSON string, bridge AndroidPlatformBri
 		return fmt.Errorf("配置解析失败: %w", err)
 	}
 
+	var platformLogWriter sblog.PlatformWriter
 	if bridge != nil {
 		ctx = service.ContextWith[adapter.PlatformInterface](ctx, &androidPlatformWrapper{bridge: bridge})
+		platformLogWriter = &androidLogWriter{bridge: bridge}
 	}
 
 	instance, err := box.New(box.Options{
-		Context: ctx,
-		Options: options,
+		Context:           ctx,
+		Options:           options,
+		PlatformLogWriter: platformLogWriter,
 	})
 	if err != nil {
 		cancel()

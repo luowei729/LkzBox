@@ -78,7 +78,7 @@ class SingBoxConfigGenerator {
         'address': settings.ipv6Enabled
             ? ['172.19.0.1/30', 'fdfe:dcba:9876::1/126']
             : ['172.19.0.1/30'],
-        'mtu': 1400,
+        'mtu': isAndroid ? 1280 : 1400,
         'auto_route': true,
         if (!isAndroid) 'strict_route': true,
         'stack': 'gvisor',
@@ -122,6 +122,18 @@ class SingBoxConfigGenerator {
         'tag': 'http-in',
         'listen': listenAddr,
         'listen_port': settings.httpInboundPort,
+      });
+    }
+
+    // 4) Android / 鸿蒙专用内部回环探测入站（127.0.0.1:19091）：
+    // 因 Android VpnService 排除自身包名防回环，保留此轻量回环入站确保即使用户关闭了 2081 HTTP 入站，
+    // 主页「网络检测」仍能经由当前启动的代理节点查询真实出口 IP（绝不占用 2081 端口）。
+    if (isAndroid) {
+      inbounds.add({
+        'type': 'http',
+        'tag': 'probe-in',
+        'listen': '127.0.0.1',
+        'listen_port': 19091,
       });
     }
 

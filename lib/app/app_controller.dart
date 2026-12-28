@@ -786,37 +786,58 @@ class AppController extends ChangeNotifier {
   }
 
   /// 检测当前公网出口 IP（对应主页左下「网络检测」卡片）：
-  /// - 已连接时经由本地 sing-box HTTP 入站 (127.0.0.1:httpInboundPort) 请求，确保查到的是当前启动节点的真实出口 IP
-  ///   （解决 Android/鸿蒙 addDisallowedApplication 排除自身以及桌面端 Dart http 不走系统代理导致查到直连 IP 的问题）；
-  /// - 未连接时直连检测本机公网 IP。
+  /// - Android / 鸿蒙已连接时经由专用内部回环探测入站 127.0.0.1:19091（不依赖用户是否开启 2081 HTTP 入站）；
+  /// - 桌面端已连接且开启系统代理或 HTTP 入站时走 127.0.0.1:httpInboundPort，纯 TUN 时直连自动走 TUN；
+  /// - 探测地址优先使用支持 IPv4/IPv6 双栈的 api64.ipify.org（兼容纯 IPv6 节点），失败回退 ifconfig.me/ip。
   Future<void> detectPublicIp() async {
     if (_checkingIp) return;
     _checkingIp = true;
     notifyListeners();
     HttpClient? ioClient;
     try {
-      ioClient = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-      final useLocalHttpProxy = isConnected &&
-          (_snapshot.settings.httpInboundEnabled ||
-              (PlatformCapabilities.isDesktop &&
-                  _snapshot.settings.systemProxyEnabled));
-      if (useLocalHttpProxy) {
-        final port = _snapshot.settings.httpInboundPort;
-        ioClient.findProxy = (_) => 'PROXY 127.0.0.1:$port';
+      ioClient = HttpClient()..connectionTimeout = const Duration(seconds: 7);
+      if (isConnected) {
+        if (PlatformCapabilities.isAndroid) {
+          ioClient.findProxy = (_) => 'PROXY 127.0.0.1:19091';
+        } else if (_snapshot.settings.httpInboundEnabled ||
+            _snapshot.settings.systemProxyEnabled) {
+          final port = _snapshot.settings.httpInboundPort;
+          ioClient.findProxy = (_) => 'PROXY 127.0.0.1:$port';
+        } else {
+          ioClient.findProxy = (_) => 'DIRECT';
+        }
       } else {
         ioClient.findProxy = (_) => 'DIRECT';
       }
-      final req = await ioClient
-          .getUrl(Uri.parse('https://api.ipify.org?format=json'))
-          .timeout(const Duration(seconds: 7));
-      final resp = await req.close().timeout(const Duration(seconds: 7));
-      final body = await resp.transform(utf8.decoder).join();
-      if (resp.statusCode == 200) {
-        final map = jsonDecode(body) as Map<String, dynamic>;
-        _publicIp = (map['ip'] ?? '检测失败').toString();
-      } else {
-        _publicIp = '检测失败';
+
+      String? detected;
+      for (final url in const [
+        'https://api64.ipify.org?format=json',
+        'https://ifconfig.me/ip',
+      ]) {
+        try {
+          final req = await ioClient
+              .getUrl(Uri.parse(url))
+              .timeout(const Duration(seconds: 7));
+          req.headers.set('User-Agent', 'curl/8.0');
+          final resp = await req.close().timeout(const Duration(seconds: 7));
+          final body = (await resp.transform(utf8.decoder).join()).trim();
+          if (resp.statusCode == 200 && body.isNotEmpty) {
+            if (body.startsWith('{')) {
+              final map = jsonDecode(body) as Map<String, dynamic>;
+              final ip = (map['ip'] ?? '').toString().trim();
+              if (ip.isNotEmpty) {
+                detected = ip;
+                break;
+              }
+            } else if (body.length <= 64) {
+              detected = body;
+              break;
+            }
+          }
+        } catch (_) {}
       }
+      _publicIp = detected ?? '网络不可达';
     } catch (_) {
       _publicIp = '网络不可达';
     } finally {

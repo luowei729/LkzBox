@@ -9,6 +9,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
+	sblog "github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
@@ -19,12 +20,27 @@ import (
 // AndroidPlatformBridge 是面向 gomobile (Android / Android TV) 的精简回调接口：
 // 1. OpenTunFD: 由 Kotlin VpnService.Builder.establish() 创建 TUN 后返回其 fd；
 // 2. ProtectFD: 回调 VpnService.protect(fd)，确保所有出站 socket（含 FlowTLS h3/udp、Hy1、Hy2）绕过 TUN 防回环；
-// 3. DefaultInterfaceInfo: 由 Kotlin ConnectivityManager 返回当前物理网卡 "name|index|mtu|isWifi"，
-//    避免 sing-box 1.14 因接口列表为空而报 "no available network interface"。
+// 3. DefaultInterfaceInfo: 由 Kotlin ConnectivityManager 返回当前物理网卡 "name|index|mtu|isWifi|cidrs"；
+// 4. WriteLog: 将 sing-box 内核每一条运行/DNS/错误日志实时推送至 Android 运行日志页。
 type AndroidPlatformBridge interface {
 	OpenTunFD() int32
 	ProtectFD(fd int32) bool
 	DefaultInterfaceInfo() string
+	WriteLog(message string)
+}
+
+// androidLogWriter 实现 sing-box log.PlatformWriter，将进程内 libbox 的完整内核日志回传至 Flutter UI。
+type androidLogWriter struct {
+	bridge AndroidPlatformBridge
+}
+
+var _ sblog.PlatformWriter = (*androidLogWriter)(nil)
+
+func (w *androidLogWriter) WriteMessage(level sblog.Level, message string) {
+	if w.bridge == nil || message == "" {
+		return
+	}
+	w.bridge.WriteLog("[" + strings.ToUpper(sblog.FormatLevel(level)) + "] " + message)
 }
 
 type androidPlatformWrapper struct {

@@ -110,9 +110,11 @@ class LkzBoxVpnService : VpnService() {
             runCatching { startForegroundCompat() }
                 .onFailure { Log.w(TAG, "startForegroundCompat warning", it) }
 
+            // Android / 鸿蒙 TUN MTU 统一为 1280（RFC 8200 IPv6 最小保证值，与 FlowTLS 1200 内层载荷对齐，
+            // 彻底避免 x.com / Cloudflare 等 TLS 1.3 大 ClientHello 包在 IPv6 路径上分片黑洞卡死）
             val builder = Builder()
                 .setSession("LkzBox")
-                .setMtu(1400)
+                .setMtu(1280)
                 .addAddress("172.19.0.1", 30)
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer("1.1.1.1")
@@ -162,6 +164,13 @@ class LkzBoxVpnService : VpnService() {
                             if (fd >= 0) protect(fd) else false
                         }
                         "defaultInterfaceInfo" -> queryDefaultPhysicalInterfaceInfo()
+                        "writeLog" -> {
+                            val msg = args?.firstOrNull()?.toString().orEmpty()
+                            if (msg.isNotEmpty()) {
+                                MainActivity.emitLog(msg)
+                            }
+                            null
+                        }
                         // 关键：gomobile Seq.incRef 会对 Java 接口代理调用 hashCode/equals/toString，
                         // 若返回 null 会触发基本类型拆箱 NullPointerException 导致 VPN 核心启动瞬间崩溃！
                         "hashCode" -> System.identityHashCode(proxy)

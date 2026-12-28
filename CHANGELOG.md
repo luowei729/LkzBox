@@ -1,5 +1,17 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 11:44 (北京时间) — 2.2.31
+
+### 补齐 Android / 鸿蒙完整 sing-box 内核日志透传、修复 IPv6 节点网络检测不可达与大包站点 MTU
+
+- **Android / 鸿蒙完整内核日志实时透传**（`core-go/libbox/platform_bridge.go`、`libbox.go`、`LkzBoxVpnService.kt`）：
+  - 实现 `log.PlatformWriter` 并注入 `box.Options.PlatformLogWriter`，将 `sing-box` 进程内所有 DNS / TUN / FlowTLS / WARN / ERROR 日志实时推送至「运行日志」页，彻底解决 Android 日志残缺不完整问题；
+- **修复 Android IPv6 节点「网络检测」不可达**（`config_generator.dart`、`app_controller.dart`）：
+  - Android 端新增仅回环 `127.0.0.1:19091` 内部探测入站（不占用 2081 端口，关闭 HTTP 入站也依然可用）；
+  - 出口 IP 探测切换为 IPv4/IPv6 双栈 `https://api64.ipify.org?format=json`（失败回退 `https://ifconfig.me/ip`），完整支持纯 IPv6 出口节点；
+- **优化 Android / 鸿蒙 IPv6 TUN MTU**（`config_generator.dart`、`LkzBoxVpnService.kt`）：
+  - 将 Android TUN MTU 统一对齐至 RFC 8200 IPv6 最小保证值 `1280`，避免 `x.com` / Cloudflare 等 TLS 1.3 Post-Quantum 大包在 IPv6 路径下触发黑洞卡死。
+
 ## 2026-12-28 11:24 (北京时间) — 2.2.30
 
 ### 像素级复测并彻底修正 Android / 鸿蒙 7 与全平台桌面图标蓝飞机居中偏移
