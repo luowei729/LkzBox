@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/strings.dart';
 import '../../core/adapter/core_adapter.dart';
 import '../../core/config/config_generator.dart';
 import '../../core/models/app_settings.dart';
@@ -64,7 +65,7 @@ class HomeScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                _stateLabel(state),
+                                _stateLabel(context, state),
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleLarge
@@ -89,8 +90,8 @@ class HomeScreen extends StatelessWidget {
                           Expanded(
                             child: _DesktopModeToggleCard(
                               icon: Icons.shuffle_rounded,
-                              title: '系统代理',
-                              subtitle: '端口 ${controller.settings.httpInboundPort}',
+                              title: LkzStrings.t(context, '系统代理', '系統代理', 'System Proxy'),
+                              subtitle: '${LkzStrings.t(context, "端口", "連接埠", "Port")} ${controller.settings.httpInboundPort}',
                               enabled: controller.settings.systemProxyEnabled,
                               onChanged: (v) async {
                                 final err =
@@ -107,8 +108,8 @@ class HomeScreen extends StatelessWidget {
                           Expanded(
                             child: _DesktopModeToggleCard(
                               icon: Icons.show_chart_rounded,
-                              title: '虚拟网卡',
-                              subtitle: 'TUN 接管',
+                              title: LkzStrings.t(context, '虚拟网卡', '虛擬網卡', 'Virtual NIC'),
+                              subtitle: LkzStrings.t(context, 'TUN 接管', 'TUN 接管', 'TUN Mode'),
                               enabled: controller.settings.tunModeEnabled,
                               onChanged: (v) async {
                                 final err =
@@ -139,7 +140,7 @@ class HomeScreen extends StatelessWidget {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    node?.name ?? '未选择节点',
+                                    node?.name ?? LkzStrings.t(context, '未选择节点', '未選擇節點', 'No Node Selected'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
@@ -149,7 +150,7 @@ class HomeScreen extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    node?.protocolBadge ?? '点击选择或导入',
+                                    node?.protocolBadge ?? LkzStrings.t(context, '点击选择或导入', '點擊選擇或匯入', 'Tap to select or import'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
@@ -174,7 +175,7 @@ class HomeScreen extends StatelessWidget {
                                   Expanded(
                                     child: _TrafficColumn(
                                       icon: Icons.arrow_upward_rounded,
-                                      label: '上传',
+                                      label: LkzStrings.t(context, '上传', '上傳', 'Upload'),
                                       value: stats.uploadSpeedBps > 0
                                           ? '${_formatBytes(stats.uploadSpeedBps)}/s'
                                           : _formatBytes(stats.uploadBytes),
@@ -188,7 +189,7 @@ class HomeScreen extends StatelessWidget {
                                   Expanded(
                                     child: _TrafficColumn(
                                       icon: Icons.arrow_downward_rounded,
-                                      label: '下载',
+                                      label: LkzStrings.t(context, '下载', '下載', 'Download'),
                                       value: stats.downloadSpeedBps > 0
                                           ? '${_formatBytes(stats.downloadSpeedBps)}/s'
                                           : _formatBytes(stats.downloadBytes),
@@ -227,7 +228,7 @@ class HomeScreen extends StatelessWidget {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    '网络检测',
+                                    LkzStrings.t(context, '网络检测', '網路檢測', 'Network Check'),
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -238,8 +239,10 @@ class HomeScreen extends StatelessWidget {
                                   const SizedBox(height: 6),
                                   Text(
                                     controller.checkingIp
-                                        ? '检测中...'
-                                        : controller.publicIp,
+                                        ? LkzStrings.t(context, '检测中...', '檢測中...', 'Checking...')
+                                        : (controller.publicIp == '点击检测'
+                                            ? LkzStrings.t(context, '点击检测', '點擊檢測', 'Tap to check')
+                                            : controller.publicIp),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
@@ -270,7 +273,7 @@ class HomeScreen extends StatelessWidget {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    '内存占用',
+                                    LkzStrings.t(context, '内存占用', '記憶體佔用', 'Memory'),
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -350,14 +353,14 @@ class HomeScreen extends StatelessWidget {
                   child: Row(
                     children: [
                       Text(
-                        '选择节点 (${nodes.length})',
+                        '${LkzStrings.t(context, "选择节点", "選擇節點", "Select Node")} (${nodes.length})',
                         style: Theme.of(context).textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: '全部测速',
+                        tooltip: LkzStrings.t(context, '全部测速', '全部測速', 'Test All'),
                         icon: const Icon(Icons.speed_rounded, size: 20),
                         onPressed: () => controller.testNodesLatency(nodes),
                       ),
@@ -372,7 +375,7 @@ class HomeScreen extends StatelessWidget {
                           );
                         },
                         icon: const Icon(Icons.add, size: 18),
-                        label: const Text('新建'),
+                        label: Text(LkzStrings.t(context, '新建', '新增', 'New')),
                       ),
                     ],
                   ),
@@ -489,16 +492,16 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  static String _stateLabel(CoreConnectionState state) {
+  static String _stateLabel(BuildContext context, CoreConnectionState state) {
     switch (state) {
       case CoreConnectionState.connected:
-        return '已连接';
+        return LkzStrings.t(context, '已连接', '已連線', 'Connected');
       case CoreConnectionState.connecting:
-        return '正在连接...';
+        return LkzStrings.t(context, '正在连接...', '正在連線...', 'Connecting...');
       case CoreConnectionState.disconnecting:
-        return '正在断开...';
+        return LkzStrings.t(context, '正在断开...', '正在斷開...', 'Disconnecting...');
       case CoreConnectionState.disconnected:
-        return '未连接';
+        return LkzStrings.t(context, '未连接', '未連線', 'Disconnected');
     }
   }
 
@@ -745,7 +748,11 @@ class _RoutingModeBar extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Center(
                       child: Text(
-                        mode.shortLabel,
+                        mode == RoutingMode.rule
+                            ? LkzStrings.t(context, '规则', '規則', 'Rule')
+                            : (mode == RoutingMode.global
+                                ? LkzStrings.t(context, '全局', '全域', 'Global')
+                                : LkzStrings.t(context, '直连', '直連', 'Direct')),
                         style: TextStyle(
                           fontWeight:
                               selected ? FontWeight.w600 : FontWeight.w400,

@@ -56,6 +56,7 @@ class AppSettings {
     this.localeCode = 'system',
     this.remoteDns = 'https://1.1.1.1/dns-query',
     this.directDns = 'udp://223.5.5.5',
+    this.logLevel = 'info',
     this.socksInboundEnabled = false,
     this.socksInboundPort = 2080,
     this.httpInboundEnabled = false,
@@ -83,6 +84,7 @@ class AppSettings {
   final String localeCode;
   final String remoteDns;
   final String directDns;
+  final String logLevel;
   final bool socksInboundEnabled;
   final int socksInboundPort;
   final bool httpInboundEnabled;
@@ -110,6 +112,7 @@ class AppSettings {
     String? localeCode,
     String? remoteDns,
     String? directDns,
+    String? logLevel,
     bool? socksInboundEnabled,
     int? socksInboundPort,
     bool? httpInboundEnabled,
@@ -137,6 +140,7 @@ class AppSettings {
       localeCode: localeCode ?? this.localeCode,
       remoteDns: remoteDns ?? this.remoteDns,
       directDns: directDns ?? this.directDns,
+      logLevel: logLevel ?? this.logLevel,
       socksInboundEnabled: socksInboundEnabled ?? this.socksInboundEnabled,
       socksInboundPort: socksInboundPort ?? this.socksInboundPort,
       httpInboundEnabled: httpInboundEnabled ?? this.httpInboundEnabled,
@@ -166,6 +170,7 @@ class AppSettings {
         'localeCode': localeCode,
         'remoteDns': remoteDns,
         'directDns': directDns,
+        'logLevel': logLevel,
         'socksInboundEnabled': socksInboundEnabled,
         'socksInboundPort': socksInboundPort,
         'httpInboundEnabled': httpInboundEnabled,
@@ -197,6 +202,7 @@ class AppSettings {
       localeCode: (map['localeCode'] ?? 'system').toString(),
       remoteDns: (map['remoteDns'] ?? 'https://1.1.1.1/dns-query').toString(),
       directDns: (map['directDns'] ?? 'udp://223.5.5.5').toString(),
+      logLevel: (map['logLevel'] ?? 'info').toString(),
       socksInboundEnabled: map['socksInboundEnabled'] == true,
       socksInboundPort: (map['socksInboundPort'] as num?)?.toInt() ?? 2080,
       httpInboundEnabled: map['httpInboundEnabled'] == true,

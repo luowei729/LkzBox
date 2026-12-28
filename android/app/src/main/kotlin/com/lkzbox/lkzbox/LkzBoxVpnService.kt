@@ -117,11 +117,12 @@ class LkzBoxVpnService : VpnService() {
                 .addRoute("0.0.0.0", 0)
                 .addDnsServer("1.1.1.1")
 
-            // 若配置启用了 IPv6，同步为 Android TUN 添加 IPv6 地址与默认路由
+            // 若配置启用了 IPv6，同步为 Android TUN 添加 IPv6 地址、默认路由与 IPv6 DNS
             if (configJson.contains("fdfe:dcba:9876::1")) {
                 runCatching {
                     builder.addAddress("fdfe:dcba:9876::1", 126)
                     builder.addRoute("::", 0)
+                    builder.addDnsServer("2606:4700:4700::1111")
                 }
             }
 
@@ -243,7 +244,11 @@ class LkzBoxVpnService : VpnService() {
                 val isWifi = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                     caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
                 ) "1" else "0"
-                return@runCatching "$ifName|$idx|$mtu|$isWifi"
+                val cidrs = lp.linkAddresses.mapNotNull { la ->
+                    val host = la.address?.hostAddress?.substringBefore('%') ?: return@mapNotNull null
+                    "$host/${la.prefixLength}"
+                }.joinToString(",")
+                return@runCatching "$ifName|$idx|$mtu|$isWifi|$cidrs"
             }
             "wlan0|1|1500|1"
         }.getOrDefault("wlan0|1|1500|1")

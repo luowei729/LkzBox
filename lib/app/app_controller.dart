@@ -36,6 +36,7 @@ class AppController extends ChangeNotifier {
   ReleaseInfo? _availableRelease;
   String? _lastError;
   Color? _dynamicSeedColor;
+  bool _initialized = false;
   bool _userInitiatedStop = false;
   bool _coreOpInFlight = false;
   bool _reloadPending = false;
@@ -101,6 +102,8 @@ class AppController extends ChangeNotifier {
 
   /// 初始化加载本地快照、订阅核心流，读取 Android 12+ 动态取色并按配置自动连接/检查更新。
   Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
     _snapshot = await _store.load();
     final seedArgb = await _core.getDynamicSeedColor();
     if (seedArgb != null) {
@@ -467,6 +470,7 @@ class AppController extends ChangeNotifier {
     final coreConfigChanged = prev.routingMode != next.routingMode ||
         prev.remoteDns != next.remoteDns ||
         prev.directDns != next.directDns ||
+        prev.logLevel != next.logLevel ||
         prev.socksInboundEnabled != next.socksInboundEnabled ||
         prev.socksInboundPort != next.socksInboundPort ||
         prev.httpInboundEnabled != next.httpInboundEnabled ||
@@ -531,6 +535,7 @@ class AppController extends ChangeNotifier {
           localeCode: _snapshot.settings.localeCode,
           remoteDns: _snapshot.settings.remoteDns,
           directDns: _snapshot.settings.directDns,
+          logLevel: _snapshot.settings.logLevel,
           socksInboundEnabled: _snapshot.settings.socksInboundEnabled,
           socksInboundPort: _snapshot.settings.socksInboundPort,
           httpInboundEnabled: _snapshot.settings.httpInboundEnabled,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/strings.dart';
 import '../../widgets/focusable_card.dart';
 
 /// 实时连接详情页（点击主页「内存占用」卡片进入，延续原 AeroBox 交互）。
@@ -21,9 +22,11 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('活动连接'),
+        title: Text(LkzStrings.t(context, '活动连接', '活動連線', 'Active Connections')),
       ),
-      body: ListenableBuilder(
+      body: SafeArea(
+        top: false,
+        child: ListenableBuilder(
         listenable: widget.controller,
         builder: (context, _) {
           final all = widget.controller.stats.connections;
@@ -40,9 +43,14 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search_rounded),
-                    hintText: '搜索域名、IP 或规则...',
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hintText: LkzStrings.t(
+                      context,
+                      '搜索域名、IP 或规则...',
+                      '搜尋網域、IP 或規則...',
+                      'Search domain, IP or rule...',
+                    ),
                   ),
                   onChanged: (v) => setState(() => _query = v.trim()),
                 ),
@@ -52,8 +60,18 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                     ? Center(
                         child: Text(
                           widget.controller.isConnected
-                              ? '当前暂无匹配的活动连接'
-                              : '核心未连接，连接后可实时查看流量明细',
+                              ? LkzStrings.t(
+                                  context,
+                                  '当前暂无匹配的活动连接',
+                                  '目前暫無符合的活動連線',
+                                  'No matching active connections',
+                                )
+                              : LkzStrings.t(
+                                  context,
+                                  '核心未连接，连接后可实时查看流量明细',
+                                  '核心未連線，連線後可即時檢視流量明細',
+                                  'Core disconnected. Connect to inspect live traffic.',
+                                ),
                           style: TextStyle(color: scheme.onSurfaceVariant),
                         ),
                       )
@@ -106,14 +124,18 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
                                 const SizedBox(height: 6),
                                 Row(
                                   children: [
-                                    Text(
-                                      '规则: ${c.rule}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: scheme.onSurfaceVariant,
+                                    Expanded(
+                                      child: Text(
+                                        '${LkzStrings.t(context, "规则", "規則", "Rule")}: ${c.rule}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
                                       ),
                                     ),
-                                    const Spacer(),
+                                    const SizedBox(width: 8),
                                     Text(
                                       '↑ ${_fmt(c.uploadBytes)}  ↓ ${_fmt(c.downloadBytes)}',
                                       style: TextStyle(
@@ -132,6 +154,7 @@ class _ConnectionsScreenState extends State<ConnectionsScreen> {
             ],
           );
         },
+      ),
       ),
     );
   }

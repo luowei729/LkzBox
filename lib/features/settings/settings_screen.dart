@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/strings.dart';
 import '../../core/config/config_generator.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/system/autostart_service.dart';
@@ -35,11 +36,16 @@ class SettingsScreen extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
-                  const _SectionHeader('订阅管理'),
+                  _SectionHeader(LkzStrings.t(context, '订阅管理', '訂閱管理', 'Subscriptions')),
                   _SettingNavCard(
                     icon: Icons.refresh_rounded,
-                    title: '订阅管理',
-                    subtitle: '添加、更新和管理订阅（共 ${controller.nodes.length} 个节点）',
+                    title: LkzStrings.t(context, '订阅管理', '訂閱管理', 'Subscriptions'),
+                    subtitle: LkzStrings.t(
+                      context,
+                      '添加、更新和管理订阅（共 ${controller.nodes.length} 个节点）',
+                      '新增、更新與管理訂閱（共 ${controller.nodes.length} 個節點）',
+                      'Manage subscriptions (${controller.nodes.length} nodes)',
+                    ),
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -50,11 +56,16 @@ class SettingsScreen extends StatelessWidget {
                     },
                   ),
 
-                  const _SectionHeader('路由'),
+                  _SectionHeader(LkzStrings.t(context, '路由', '路由', 'Routing')),
                   _SettingNavCard(
                     icon: Icons.alt_route_rounded,
-                    title: '路由',
-                    subtitle: '当前模式 · ${s.routingMode.fullLabel}',
+                    title: LkzStrings.t(context, '路由', '路由', 'Routing'),
+                    subtitle: LkzStrings.t(
+                      context,
+                      '当前模式 · ${s.routingMode.fullLabel}',
+                      '目前模式 · ${s.routingMode.fullLabel}',
+                      'Mode · ${s.routingMode.value.toUpperCase()}',
+                    ),
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -66,13 +77,23 @@ class SettingsScreen extends StatelessWidget {
                   ),
 
                   if (PlatformCapabilities.isMobileOrHarmony) ...[
-                    const _SectionHeader('分应用代理'),
+                    _SectionHeader(LkzStrings.t(context, '分应用代理', '分應用代理', 'Per-App Proxy')),
                     _SettingNavCard(
                       icon: Icons.apps_rounded,
-                      title: '分应用代理',
+                      title: LkzStrings.t(context, '分应用代理', '分應用代理', 'Per-App Proxy'),
                       subtitle: s.perAppProxyEnabled
-                          ? '已启用 · 已选 ${s.perAppPackages.length} 个应用'
-                          : '未启用（点击配置应用列表）',
+                          ? LkzStrings.t(
+                              context,
+                              '已启用 · 已选 ${s.perAppPackages.length} 个应用',
+                              '已啟用 · 已選 ${s.perAppPackages.length} 個應用',
+                              'Enabled · ${s.perAppPackages.length} apps selected',
+                            )
+                          : LkzStrings.t(
+                              context,
+                              '未启用（点击配置应用列表）',
+                              '未啟用（點擊設定應用清單）',
+                              'Disabled (tap to configure)',
+                            ),
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -84,12 +105,17 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ],
 
-                  const _SectionHeader('外观'),
+                  _SectionHeader(LkzStrings.t(context, '外观', '外觀', 'Appearance')),
                   if (controller.supportsDynamicColor) ...[
                     _SettingSwitchCard(
                       icon: Icons.palette_outlined,
-                      title: '动态配色',
-                      subtitle: '使用系统动态取色 (Material You)',
+                      title: LkzStrings.t(context, '动态配色', '動態配色', 'Dynamic Color'),
+                      subtitle: LkzStrings.t(
+                        context,
+                        '使用系统动态取色 (Material You)',
+                        '使用系統動態取色 (Material You)',
+                        'Use system Material You palette',
+                      ),
                       value: s.dynamicColor,
                       onChanged: (v) => controller
                           .updateSettings(s.copyWith(dynamicColor: v)),
@@ -98,35 +124,48 @@ class SettingsScreen extends StatelessWidget {
                   ],
                   _SettingNavCard(
                     icon: Icons.dark_mode_outlined,
-                    title: '主题',
-                    subtitle: s.themeMode.label,
+                    title: LkzStrings.t(context, '主题', '主題', 'Theme'),
+                    subtitle: s.themeMode == AppThemePreference.dark
+                        ? LkzStrings.t(context, '深色', '深色', 'Dark')
+                        : (s.themeMode == AppThemePreference.light
+                            ? LkzStrings.t(context, '浅色', '淺色', 'Light')
+                            : LkzStrings.t(context, '跟随系统', '跟隨系統', 'System')),
                     onTap: () => _showThemeDialog(context, s),
                   ),
                   const SizedBox(height: 10),
                   _SettingNavCard(
                     icon: Icons.translate_rounded,
-                    title: '语言',
-                    subtitle: s.localeCode == 'system' ? '跟随系统' : s.localeCode,
+                    title: LkzStrings.t(context, '语言', '語言', 'Language'),
+                    subtitle: s.localeCode == 'system'
+                        ? LkzStrings.t(context, '跟随系统', '跟隨系統', 'System')
+                        : (s.localeCode == 'zh_CN'
+                            ? '简体中文'
+                            : (s.localeCode == 'zh_TW' ? '繁體中文' : 'English')),
                     onTap: () => _showLanguageDialog(context, s),
                   ),
 
-                  const _SectionHeader('DNS 设置'),
+                  _SectionHeader(LkzStrings.t(context, 'DNS 设置', 'DNS 設定', 'DNS')),
                   _SettingNavCard(
                     icon: Icons.dns_outlined,
-                    title: 'DNS 服务器',
-                    subtitle: '远程 ${s.remoteDns}',
+                    title: LkzStrings.t(context, 'DNS 服务器', 'DNS 伺服器', 'DNS Servers'),
+                    subtitle: '${LkzStrings.t(context, "远程", "遠端", "Remote")} ${s.remoteDns}',
                     onTap: () => _showDnsDialog(context, s),
                   ),
 
-                  const _SectionHeader('入站设置'),
+                  _SectionHeader(LkzStrings.t(context, '入站设置', '入站設定', 'Inbounds')),
                   _SettingSwitchCard(
                     icon: Icons.login_rounded,
-                    title: 'SOCKS5 入站',
-                    subtitle: '端口 ${s.socksInboundPort}（点击文字区域可修改端口）',
+                    title: LkzStrings.t(context, 'SOCKS5 入站', 'SOCKS5 入站', 'SOCKS5 Inbound'),
+                    subtitle: LkzStrings.t(
+                      context,
+                      '端口 ${s.socksInboundPort}（点击文字区域可修改端口）',
+                      '連接埠 ${s.socksInboundPort}（點擊文字區域可修改）',
+                      'Port ${s.socksInboundPort} (tap text to edit)',
+                    ),
                     value: s.socksInboundEnabled,
                     onTapBody: () => _showPortDialog(
                       context,
-                      title: '修改 SOCKS5 入站端口',
+                      title: LkzStrings.t(context, '修改 SOCKS5 入站端口', '修改 SOCKS5 連接埠', 'Edit SOCKS5 Port'),
                       initialPort: s.socksInboundPort,
                       onSaved: (p) => controller
                           .updateSettings(s.copyWith(socksInboundPort: p)),
@@ -137,14 +176,24 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _SettingSwitchCard(
                     icon: Icons.http_rounded,
-                    title: 'HTTP 入站',
+                    title: LkzStrings.t(context, 'HTTP 入站', 'HTTP 入站', 'HTTP Inbound'),
                     subtitle: PlatformCapabilities.isDesktop
-                        ? '端口 ${s.httpInboundPort}（纯 TUN 可关闭；开系统代理时自动启用）'
-                        : '端口 ${s.httpInboundPort}（点击文字区域可修改端口）',
+                        ? LkzStrings.t(
+                            context,
+                            '端口 ${s.httpInboundPort}（纯 TUN 可关闭；开系统代理时自动启用）',
+                            '連接埠 ${s.httpInboundPort}（純 TUN 可關閉；系統代理會自動啟用）',
+                            'Port ${s.httpInboundPort} (optional in TUN; auto for System Proxy)',
+                          )
+                        : LkzStrings.t(
+                            context,
+                            '端口 ${s.httpInboundPort}（点击文字区域可修改端口）',
+                            '連接埠 ${s.httpInboundPort}（點擊文字區域可修改）',
+                            'Port ${s.httpInboundPort} (tap text to edit)',
+                          ),
                     value: s.httpInboundEnabled,
                     onTapBody: () => _showPortDialog(
                       context,
-                      title: '修改 HTTP 入站端口',
+                      title: LkzStrings.t(context, '修改 HTTP 入站端口', '修改 HTTP 連接埠', 'Edit HTTP Port'),
                       initialPort: s.httpInboundPort,
                       onSaved: (p) => controller
                           .updateSettings(s.copyWith(httpInboundPort: p)),
@@ -155,8 +204,10 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _SettingSwitchCard(
                     icon: Icons.wifi_tethering_rounded,
-                    title: '允许局域网连接',
-                    subtitle: s.allowLan ? '监听 0.0.0.0' : '仅监听 127.0.0.1',
+                    title: LkzStrings.t(context, '允许局域网连接', '允許區網連線', 'Allow LAN'),
+                    subtitle: s.allowLan
+                        ? LkzStrings.t(context, '监听 0.0.0.0', '監聽 0.0.0.0', 'Listening on 0.0.0.0')
+                        : LkzStrings.t(context, '仅监听 127.0.0.1', '僅監聽 127.0.0.1', 'Localhost 127.0.0.1 only'),
                     value: s.allowLan,
                     onChanged: (v) =>
                         controller.updateSettings(s.copyWith(allowLan: v)),
@@ -165,7 +216,7 @@ class SettingsScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     _SettingNavCard(
                       icon: Icons.terminal_rounded,
-                      title: '复制终端代理环境变量',
+                      title: LkzStrings.t(context, '复制终端代理环境变量', '複製終端代理環境變數', 'Copy Terminal Proxy Env'),
                       subtitle:
                           'http://127.0.0.1:${s.httpInboundPort} · socks5://127.0.0.1:${s.socksInboundPort}',
                       onTap: () async {
@@ -176,20 +227,26 @@ class SettingsScreen extends StatelessWidget {
                         await Clipboard.setData(ClipboardData(text: cmd));
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已复制终端代理命令')),
+                            SnackBar(
+                              content: Text(
+                                LkzStrings.t(context, '已复制终端代理命令', '已複製終端代理指令', 'Copied terminal proxy env'),
+                              ),
+                            ),
                           );
                         }
                       },
                     ),
                   ],
 
-                  const _SectionHeader('连接设置'),
+                  _SectionHeader(LkzStrings.t(context, '连接设置', '連線設定', 'Connection')),
                   _SettingSwitchCard(
                     icon: Icons.power_settings_new_rounded,
-                    title: PlatformCapabilities.isDesktop ? '开机自启动' : '自动连接',
+                    title: PlatformCapabilities.isDesktop
+                        ? LkzStrings.t(context, '开机自启动', '開機自動啟動', 'Launch at Login')
+                        : LkzStrings.t(context, '自动连接', '自動連線', 'Auto Connect'),
                     subtitle: PlatformCapabilities.isDesktop
-                        ? '登录桌面后自动启动 LkzBox'
-                        : '开机后自动连接',
+                        ? LkzStrings.t(context, '登录桌面后自动启动 LkzBox', '登入桌面後自動啟動 LkzBox', 'Start LkzBox automatically on login')
+                        : LkzStrings.t(context, '开机后自动连接', '開機後自動連線', 'Connect automatically on startup'),
                     value: s.autoConnectOnBoot,
                     onChanged: (v) async {
                       await controller
@@ -202,8 +259,8 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _SettingSwitchCard(
                     icon: Icons.public_rounded,
-                    title: 'IPv6 支持',
-                    subtitle: '启用 IPv6 网络支持',
+                    title: LkzStrings.t(context, 'IPv6 支持', 'IPv6 支援', 'IPv6 Support'),
+                    subtitle: LkzStrings.t(context, '启用 IPv6 网络支持', '啟用 IPv6 網路支援', 'Enable IPv6 routing & DNS'),
                     value: s.ipv6Enabled,
                     onChanged: (v) =>
                         controller.updateSettings(s.copyWith(ipv6Enabled: v)),
@@ -211,18 +268,23 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _SettingSwitchCard(
                     icon: Icons.sync_rounded,
-                    title: '断线自动重连',
-                    subtitle: 'VPN 意外断开时自动重新连接',
+                    title: LkzStrings.t(context, '断线自动重连', '斷線自動重連', 'Auto Reconnect'),
+                    subtitle: LkzStrings.t(context, 'VPN 意外断开时自动重新连接', 'VPN 意外斷開時自動重新連線', 'Reconnect automatically on unexpected drop'),
                     value: s.autoReconnect,
                     onChanged: (v) =>
                         controller.updateSettings(s.copyWith(autoReconnect: v)),
                   ),
 
-                  const _SectionHeader('关于'),
+                  _SectionHeader(LkzStrings.t(context, '关于', '關於', 'About')),
                   _SettingNavCard(
                     icon: Icons.description_outlined,
-                    title: '运行日志',
-                    subtitle: '查看 sing-box 运行日志',
+                    title: LkzStrings.t(context, '运行日志', '執行日誌', 'Runtime Logs'),
+                    subtitle: LkzStrings.t(
+                      context,
+                      '查看与筛选运行日志（当前级别 ${s.logLevel.toUpperCase()}）',
+                      '檢視與篩選執行日誌（目前級別 ${s.logLevel.toUpperCase()}）',
+                      'Inspect & filter logs (level: ${s.logLevel.toUpperCase()})',
+                    ),
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -234,25 +296,30 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _SettingNavCard(
                     icon: Icons.backup_outlined,
-                    title: '备份与恢复',
-                    subtitle: '导出或合并恢复订阅、节点与设置',
+                    title: LkzStrings.t(context, '备份与恢复', '備份與還原', 'Backup & Restore'),
+                    subtitle: LkzStrings.t(context, '导出或合并恢复订阅、节点与设置', '匯出或合併還原訂閱、節點與設定', 'Export or merge-restore profiles & settings'),
                     onTap: () => _showBackupDialog(context),
                   ),
                   const SizedBox(height: 10),
                   _SettingNavCard(
                     icon: Icons.cloud_sync_outlined,
-                    title: '更新加速镜像',
+                    title: LkzStrings.t(context, '更新加速镜像', '更新加速鏡像', 'Update Mirror'),
                     subtitle: s.updateMirrorPrefix.isEmpty
-                        ? '直连 GitHub（可配置国内镜像前缀）'
+                        ? LkzStrings.t(context, '直连 GitHub（可配置国内镜像前缀）', '直連 GitHub（可設定鏡像前綴）', 'Direct GitHub (optional mirror prefix)')
                         : s.updateMirrorPrefix,
                     onTap: () => _showMirrorDialog(context, s),
                   ),
                   const SizedBox(height: 10),
                   _SettingNavCard(
                     icon: Icons.info_outline_rounded,
-                    title: '版本与更新',
+                    title: LkzStrings.t(context, '版本与更新', '版本與更新', 'Version & Updates'),
                     subtitle: release != null
-                        ? '发现新版本 v${release.version}（当前 ${UpdateService.currentVersion}）'
+                        ? LkzStrings.t(
+                            context,
+                            '发现新版本 v${release.version}（当前 ${UpdateService.currentVersion}）',
+                            '發現新版本 v${release.version}（目前 ${UpdateService.currentVersion}）',
+                            'Update v${release.version} available (current ${UpdateService.currentVersion})',
+                          )
                         : '${UpdateService.currentVersion} (FlowTLS sing-box ${UpdateService.coreVersion})',
                     trailingBadge: release != null ? 'NEW' : null,
                     onTap: () => _handleCheckUpdate(context),
@@ -260,8 +327,13 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   _SettingNavCard(
                     icon: Icons.article_outlined,
-                    title: '开源许可',
-                    subtitle: 'LkzBox 全平台客户端 · GNU GPL-3.0-or-later',
+                    title: LkzStrings.t(context, '开源许可', '開源授權', 'Open Source License'),
+                    subtitle: LkzStrings.t(
+                      context,
+                      'LkzBox 全平台客户端 · GNU GPL-3.0-or-later',
+                      'LkzBox 全平台用戶端 · GNU GPL-3.0-or-later',
+                      'LkzBox Cross-Platform Client · GNU GPL-3.0-or-later',
+                    ),
                     onTap: () => _showLicenseDialog(context),
                   ),
                 ],
@@ -586,18 +658,31 @@ class SettingsScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('关于与开源许可'),
-        content: const Text(
-          'LkzBox 全平台客户端\n'
-          '仓库：https://github.com/luowei729/LkzBox\n'
-          '核心：FlowTLS sing-box (${UpdateService.coreVersion})\n'
-          '协议：GNU GPL-3.0-or-later\n\n'
-          'UI 设计延续 AeroBox Material 3 风格，支持 Windows / macOS / Linux / Android / Android TV / HarmonyOS 7。',
+        title: Text(LkzStrings.t(context, '关于与开源许可', '關於與開源授權', 'About & License')),
+        content: Text(
+          LkzStrings.t(
+            context,
+            'LkzBox 全平台客户端\n'
+            '仓库：https://github.com/luowei729/LkzBox\n'
+            '核心：FlowTLS sing-box (${UpdateService.coreVersion})\n'
+            '协议：GNU GPL-3.0-or-later\n\n'
+            '支持 Windows / macOS / Linux / Android / Android TV / HarmonyOS 7。',
+            'LkzBox 全平台用戶端\n'
+            '倉庫：https://github.com/luowei729/LkzBox\n'
+            '核心：FlowTLS sing-box (${UpdateService.coreVersion})\n'
+            '授權：GNU GPL-3.0-or-later\n\n'
+            '支援 Windows / macOS / Linux / Android / Android TV / HarmonyOS 7。',
+            'LkzBox Cross-Platform Client\n'
+            'Repo: https://github.com/luowei729/LkzBox\n'
+            'Core: FlowTLS sing-box (${UpdateService.coreVersion})\n'
+            'License: GNU GPL-3.0-or-later\n\n'
+            'Supports Windows / macOS / Linux / Android / Android TV / HarmonyOS 7.',
+          ),
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('确定'),
+            child: Text(LkzStrings.t(context, '确定', '確定', 'OK')),
           ),
         ],
       ),

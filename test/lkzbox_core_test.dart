@@ -278,10 +278,23 @@ proxies:
         store: AppStore(),
         coreAdapter: _FakeCoreAdapter(),
       );
+      await tester.runAsync(() => controller.init());
       await tester.pumpWidget(LkzBoxApp(controller: controller));
       await tester.pumpAndSettle();
 
-      // 主页核心元素检查（对应 AeroBox 截图）
+      // 1) 测试环境默认英文 locale：验证英文多语言生效
+      expect(find.text('Disconnected'), findsOneWidget);
+      expect(find.text('Rule'), findsOneWidget);
+
+      // 2) 切换为简体中文：验证主页与设置页全界面实时切换为简体中文
+      await tester.runAsync(() async {
+        await controller.updateSettings(
+          controller.settings.copyWith(localeCode: 'zh_CN'),
+          autoReload: false,
+        );
+      });
+      await tester.pumpAndSettle();
+
       expect(find.text('未连接'), findsOneWidget);
       expect(find.text('规则'), findsOneWidget);
       expect(find.text('全局'), findsOneWidget);

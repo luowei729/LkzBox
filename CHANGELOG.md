@@ -1,5 +1,20 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 11:02 (北京时间) — 2.2.29
+
+### 修复 7 项核心体验与功能问题：IPv6 节点全链路、桌面图标精确居中、全界面多语言、日志级别筛查与路由规则重构
+
+1. **修复安卓「活动连接」显示漏出与溢出**（`lib/features/connections/connections_screen.dart`）：外层补齐 `SafeArea(top: false)` 防内容漏入系统手势条，长规则名改用 `Expanded + TextOverflow.ellipsis` 消除右侧流量溢出；
+2. **补齐简/繁/英全界面多语言实时切换**（`lib/app/strings.dart`、`home_screen.dart`、`settings_screen.dart`、`connections_screen.dart`、`log_screen.dart`、`routing_settings_screen.dart`）：切换「简体中文 / 繁體中文 / English / 跟随系统」后全界面立即生效；
+3. **清理「关于与开源许可」历史参考文案**（`lib/features/settings/settings_screen.dart`）：移除无关参考文案，保留纯净 LkzBox 项目信息；
+4. **应用桌面图标蓝色飞机精确居中**（`android/.../ic_launcher_{foreground,monochrome}.xml`、`scripts/gen_icons.py`）：修正 Material 飞机路径 X 中心偏移（`pivotX=11.5`、`translateX=28.125`）并按蓝色像素包围盒自动居中重新生成全平台位图/ICO 图标；
+5. **运行日志支持手动切换级别与前端筛查**（`app_settings.dart`、`config_generator.dart`、`app_controller.dart`、`log_screen.dart`）：顶部新增 `全部 / DEBUG / INFO / WARN+ / ERROR` 快捷筛选条，右上角支持一键切换 sing-box 核心输出日志级别并自动热重载；
+6. **路由与分流规则精细化重构**（`lib/features/routing/routing_settings_screen.dart`）：新增当前模式实际生效策略摘要卡，自动同步外部配置变更，在全局/直连模式下清晰置灰并说明自定义规则仅在规则分流生效，保存后精准提示是否已自动热重载；
+7. **IPv6 节点启动全链路修复**（`config_generator.dart`、`platform_bridge.go`、`LkzBoxVpnService.kt`）：
+   - 统一清理服务器地址方括号 `[]`、`generateForUrlTest` 改为双栈 `prefer_ipv4`；
+   - 桌面端 TUN 按地址族为所有协议排除服务器 IP 防环路（未启 IPv6 TUN 时不再误写 IPv6 exclude）；
+   - Android / 鸿蒙端透传物理网卡真实 IPv4/IPv6 CIDR 到 `control.Interface.Addresses` 并在开启 IPv6 时补齐 `2606:4700:4700::1111` TUN DNS。
+
 ## 2026-12-28 10:10 (北京时间) — 2.2.28
 
 ### 根治 Android / 鸿蒙 7 左划返回退出后再打开黑屏

@@ -83,11 +83,17 @@ class SingBoxConfigGenerator {
         if (!isAndroid) 'strict_route': true,
         'stack': 'gvisor',
       };
-      if (!isAndroid && node.protocol == ProxyProtocol.flowtls) {
+      // 桌面端 TUN 模式下，将与当前 TUN 地址族匹配的节点服务器 IP 加入 route_exclude_address，
+      // 彻底避免任意协议（FlowTLS / Hy1 / Hy2 / AnyTLS）尤其是 IPv6 节点在 TUN 下发生路由回环；
+      // 同时避免未启用 IPv6 TUN 时写入 IPv6 exclude 导致路由表异常。
+      if (!isAndroid) {
         final serverIp = _tryNormalizeIpLiteral(node.server);
         if (serverIp != null) {
-          final prefix = serverIp.contains(':') ? '$serverIp/128' : '$serverIp/32';
-          tunInbound['route_exclude_address'] = [prefix];
+          final isV6 = serverIp.contains(':');
+          if (!isV6 || settings.ipv6Enabled) {
+            final prefix = isV6 ? '$serverIp/128' : '$serverIp/32';
+            tunInbound['route_exclude_address'] = [prefix];
+          }
         }
       }
       inbounds.add(tunInbound);
@@ -230,7 +236,7 @@ class SingBoxConfigGenerator {
 
     final config = <String, dynamic>{
       'log': {
-        'level': 'info',
+        'level': settings.logLevel,
         'timestamp': true,
       },
       // 严格采用 sing-box 1.14 原生结构化 DNS 格式（1.14 已移除旧版 address 字段），
@@ -285,7 +291,7 @@ class SingBoxConfigGenerator {
           },
         ],
         'final': 'direct-dns',
-        'strategy': 'ipv4_only',
+        'strategy': 'prefer_ipv4',
       },
       'outbounds': [
         buildOutbound(node),
@@ -386,62 +392,72 @@ class SingBoxConfigGenerator {
     return map;
   }
 
+  /// 统一清理服务器地址（去除 IPv6 字面量可能带有的方括号 `[]`），防止 sing-box 把 `[2001:...]` 当成非法域名。
+  static String _cleanServerHost(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      return trimmed.substring(1, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
   /// 将单个 ProxyNode 转换为合法的 sing-box outbound 对象。
   static Map<String, dynamic> buildOutbound(
     ProxyNode node, {
     String tag = 'proxy',
   }) {
-    switch (node.protocol) {
+    final cleanNode = node.copyWith(server: _cleanServerHost(node.server));
+    switch (cleanNode.protocol) {
       case ProxyProtocol.flowtls:
-        return _buildFlowTlsOutbound(node, tag);
+        return _buildFlowTlsOutbound(cleanNode, tag);
       case ProxyProtocol.hysteria:
-        return _buildHysteriaV1Outbound(node, tag);
+        return _buildHysteriaV1Outbound(cleanNode, tag);
       case ProxyProtocol.hysteria2:
-        return _buildHysteria2Outbound(node, tag);
+        return _buildHysteria2Outbound(cleanNode, tag);
       case ProxyProtocol.anytls:
-        return _buildAnyTlsOutbound(node, tag);
+        return _buildAnyTlsOutbound(cleanNode, tag);
       case ProxyProtocol.shadowsocks:
         return {
           'type': 'shadowsocks',
           'tag': tag,
-          'server': node.server,
-          'server_port': node.port,
-          'method': (node.extra['method'] ?? 'aes-256-gcm').toString(),
-          'password': node.password,
+          'server': cleanNode.server,
+          'server_port': cleanNode.port,
+          'method': (cleanNode.extra['method'] ?? 'aes-256-gcm').toString(),
+          'password': cleanNode.password,
         };
       case ProxyProtocol.socks:
         return {
           'type': 'socks',
           'tag': tag,
-          'server': node.server,
-          'server_port': node.port,
-          if (node.password.isNotEmpty) 'password': node.password,
+          'server': cleanNode.server,
+          'server_port': cleanNode.port,
+          if (cleanNode.password.isNotEmpty) 'password': cleanNode.password,
         };
       case ProxyProtocol.http:
         return {
           'type': 'http',
           'tag': tag,
-          'server': node.server,
-          'server_port': node.port,
-          if (node.password.isNotEmpty) 'password': node.password,
+          'server': cleanNode.server,
+          'server_port': cleanNode.port,
+          if (cleanNode.password.isNotEmpty) 'password': cleanNode.password,
         };
       default:
         // 其余协议（vless/vmess/trojan/tuic/naive）基于 extra 无损回填核心字段
-        final out = Map<String, dynamic>.from(node.extra);
-        out['type'] = node.protocol.singBoxType;
+        final out = Map<String, dynamic>.from(cleanNode.extra);
+        out['type'] = cleanNode.protocol.singBoxType;
         out['tag'] = tag;
-        out['server'] = node.server;
-        out['server_port'] = node.port;
-        if (node.uuid.isNotEmpty) out['uuid'] = node.uuid;
-        if (node.password.isNotEmpty) out['password'] = node.password;
-        if (node.sni.isNotEmpty || node.insecure || node.alpn.isNotEmpty) {
+        out['server'] = cleanNode.server;
+        out['server_port'] = cleanNode.port;
+        if (cleanNode.uuid.isNotEmpty) out['uuid'] = cleanNode.uuid;
+        if (cleanNode.password.isNotEmpty) out['password'] = cleanNode.password;
+        if (cleanNode.sni.isNotEmpty || cleanNode.insecure || cleanNode.alpn.isNotEmpty) {
           final tls = out['tls'] is Map
               ? Map<String, dynamic>.from(out['tls'] as Map)
               : <String, dynamic>{'enabled': true};
           tls['enabled'] = true;
-          if (node.sni.isNotEmpty) tls['server_name'] = node.sni;
-          if (node.insecure) tls['insecure'] = true;
-          if (node.alpn.isNotEmpty) tls['alpn'] = node.alpn;
+          if (cleanNode.sni.isNotEmpty) tls['server_name'] = cleanNode.sni;
+          if (cleanNode.insecure) tls['insecure'] = true;
+          if (cleanNode.alpn.isNotEmpty) tls['alpn'] = cleanNode.alpn;
           out['tls'] = tls;
         }
         return out;

@@ -86,7 +86,27 @@ def inside_rounded_rect(nx, ny, radius=0.22, bound=0.98):
 
 
 def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0, corner_radius=0.22):
-    """2x2 超采样抗锯齿渲染 RGBA 像素缓冲。corner_radius=0 表示满幅纯色底（不留透明缺角）。"""
+    """2x2 超采样抗锯齿渲染 RGBA 像素缓冲，并按飞机几何包围盒精确自动居中。"""
+    # 先在细网格上采样飞机包围盒，计算精确中心偏移量，彻底消除 45° 斜向飞机的视觉偏心
+    min_x, max_x = 1.0, -1.0
+    min_y, max_y = 1.0, -1.0
+    steps = 120
+    for j in range(steps):
+        ny = (j + 0.5) / steps * 2.0 - 1.0
+        for i in range(steps):
+            nx = (i + 0.5) / steps * 2.0 - 1.0
+            if inside_plane(nx, ny, scale=scale, angle_deg=angle_deg):
+                if nx < min_x:
+                    min_x = nx
+                if nx > max_x:
+                    max_x = nx
+                if ny < min_y:
+                    min_y = ny
+                if ny > max_y:
+                    max_y = ny
+    off_x = (min_x + max_x) * 0.5 if max_x >= min_x else 0.0
+    off_y = (min_y + max_y) * 0.5 if max_y >= min_y else 0.0
+
     buf = bytearray(size * size * 4)
     r_fg, g_fg, b_fg = fg_rgb
     for y in range(size):
@@ -96,7 +116,7 @@ def render_rgba(size, fg_rgb, bg_rgba=None, scale=1.0, angle_deg=0.0, corner_rad
                 for sx in (0.25, 0.75):
                     nx = ((x + sx) / size) * 2.0 - 1.0
                     ny = ((y + sy) / size) * 2.0 - 1.0
-                    if inside_plane(nx, ny, scale=scale, angle_deg=angle_deg):
+                    if inside_plane(nx + off_x, ny + off_y, scale=scale, angle_deg=angle_deg):
                         ar += r_fg
                         ag += g_fg
                         ab += b_fg

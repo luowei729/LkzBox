@@ -98,12 +98,26 @@ func resolveAndroidInterface(bridge AndroidPlatformBridge) adapter.NetworkInterf
 		}
 	}
 
+	var addrs []netip.Prefix
+	if bridge != nil {
+		raw := strings.TrimSpace(bridge.DefaultInterfaceInfo())
+		parts := strings.Split(raw, "|")
+		if len(parts) >= 5 && parts[4] != "" {
+			for _, item := range strings.Split(parts[4], ",") {
+				if p, err := netip.ParsePrefix(strings.TrimSpace(item)); err == nil {
+					addrs = append(addrs, p)
+				}
+			}
+		}
+	}
+
 	return adapter.NetworkInterface{
 		Interface: control.Interface{
-			Index: idx,
-			MTU:   mtu,
-			Name:  name,
-			Flags: net.FlagUp | net.FlagRunning | net.FlagMulticast,
+			Index:     idx,
+			MTU:       mtu,
+			Name:      name,
+			Addresses: addrs,
+			Flags:     net.FlagUp | net.FlagRunning | net.FlagMulticast,
 		},
 		Type: ifType,
 	}
