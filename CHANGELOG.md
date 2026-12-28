@@ -1,5 +1,13 @@
 # CHANGELOG — LkzBox
 
+## 2026-12-28 09:26 (北京时间) — 2.2.25
+
+### 修复 macOS CI 排队取消无法产出 DMG 与 App Sandbox 拦截子进程问题
+
+- **`.github/workflows/release.yml`**：
+  - 将 `build-macos` 从排队严重导致反复被取消的 `macos-15-intel` 切换为 Apple Silicon 主力池 **`macos-14`**（并将超时放宽至 30 分钟），秒级分配 runner 产出通用 `.dmg`；
+  - 构建期自动关闭 `macos/Runner/{Release,DebugProfile}.entitlements` 的 `com.apple.security.app-sandbox`，确保 macOS 端可正常启动内嵌 `lkzbox-core` 子进程并调用 `networksetup` 控制系统代理。
+
 ## 2026-12-28 09:24 (北京时间) — 2.2.24
 
 ### 全平台深度代码审查与 12 项隐藏 Bug 彻底修复

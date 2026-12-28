@@ -257,9 +257,10 @@ jobs:
 
   build-macos:
     needs: build-desktop-core
-    runs-on: macos-15-intel
+    # 使用 Apple Silicon 主力池 macos-14（macos-15-intel 免费池极度稀缺，经常排队超时被取消）
+    runs-on: macos-14
     continue-on-error: true
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -280,6 +281,12 @@ jobs:
         working-directory: LkzBox
         run: |
           flutter create . --platforms=macos --org com.lkzbox --project-name lkzbox
+          # 关闭 macOS App Sandbox，确保 LkzBox 可拉起内置 lkzbox-core 子进程并调用 networksetup 控制系统代理
+          for ent in macos/Runner/Release.entitlements macos/Runner/DebugProfile.entitlements; do
+            if [ -f "$ent" ]; then
+              /usr/libexec/PlistBuddy -c "Set :com.apple.security.app-sandbox false" "$ent" 2>/dev/null || true
+            fi
+          done
           ICONSET="macos/Runner/Assets.xcassets/AppIcon.appiconset"
           for sz in 16 32 64 128 256 512 1024; do
             sips -z $sz $sz assets/icons/app_icon.png --out "$ICONSET/app_icon_${sz}.png" >/dev/null 2>&1 || true
@@ -292,8 +299,6 @@ jobs:
           lipo -create core-go/bin/lkzbox-core-darwin-arm64 core-go/bin/lkzbox-core-darwin-amd64 -output "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
           chmod +x "$APP_BUNDLE/Contents/MacOS/lkzbox-core"
           mkdir -p dist
-          VER="${GITHUB_REF_NAME#v}"
-          [[ "$VER" == "main" || -z "$VER" ]] && VER="$(cat VERSION)"
           hdiutil create -volname "LkzBox" -srcfolder "$APP_BUNDLE" -ov -format UDZO "dist/LkzBox-${VER}-macos-universal.dmg"
       - uses: actions/upload-artifact@v4
         with:
